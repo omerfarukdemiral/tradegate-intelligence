@@ -1,0 +1,152 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Enums ───
+
+enum Plan {
+  kesif
+  operasyon
+  kurumsal
+}
+
+enum ReportType {
+  country
+  comparison
+  currency
+}
+
+enum ReportStatus {
+  completed
+  generating
+  failed
+}
+
+enum AlertType {
+  currency
+  holiday
+  risk
+  opportunity
+}
+
+enum AlertSeverity {
+  warning
+  info
+  critical
+  positive
+}
+
+enum RuleType {
+  currency
+  risk
+  holiday
+  trade
+}
+
+// ─── Models ───
+
+model User {
+  id             String    @id @default(uuid())
+  email          String    @unique
+  passwordHash   String    @map("password_hash")
+  firstName      String    @map("first_name")
+  lastName       String    @map("last_name")
+  company        String?
+  plan           Plan      @default(kesif)
+  trialEndsAt    DateTime? @map("trial_ends_at")
+  onboardingDone Boolean   @default(false) @map("onboarding_done")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  watchedCountries      WatchedCountry[]
+  reports               Report[]
+  alerts                Alert[]
+  watchRules            WatchRule[]
+  notificationPrefs     NotificationPreference?
+
+  @@map("users")
+}
+
+model WatchedCountry {
+  id           String   @id @default(uuid())
+  userId       String   @map("user_id")
+  countryCode  String   @map("country_code")
+  countryName  String   @map("country_name")
+  flag         String
+  currencyCode String   @map("currency_code")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, countryCode])
+  @@index([userId])
+  @@map("watched_countries")
+}
+
+model Report {
+  id          String       @id @default(uuid())
+  userId      String       @map("user_id")
+  title       String
+  type        ReportType
+  countryCode String       @map("country_code")
+  countryName String       @map("country_name")
+  status      ReportStatus @default(completed)
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("reports")
+}
+
+model Alert {
+  id          String        @id @default(uuid())
+  userId      String        @map("user_id")
+  type        AlertType
+  title       String
+  description String
+  severity    AlertSeverity
+  resolved    Boolean       @default(false)
+  resolvedAt  DateTime?     @map("resolved_at")
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("alerts")
+}
+
+model WatchRule {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  label     String
+  type      RuleType
+  threshold String
+  countries String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("watch_rules")
+}
+
+model NotificationPreference {
+  id             String   @id @default(uuid())
+  userId         String   @unique @map("user_id")
+  currencyAlerts Boolean  @default(true) @map("currency_alerts")
+  holidayAlerts  Boolean  @default(true) @map("holiday_alerts")
+  riskAlerts     Boolean  @default(true) @map("risk_alerts")
+  weeklySummary  Boolean  @default(true) @map("weekly_summary")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
