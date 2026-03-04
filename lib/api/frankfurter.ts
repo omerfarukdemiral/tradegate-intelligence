@@ -1,4 +1,4 @@
-const BASE_URL = "https://api.frankfurter.dev";
+const BASE_URL = "https://api.frankfurter.dev/v1";
 
 export interface CurrencyRates {
   base: string;

@@ -13,6 +13,23 @@ const SUPPORTED_CURRENCIES: Record<string, string> = {
   ZAR: "ZAR",
 };
 
+// Türkçe ülke isimleri eşleştirmesi (top 30 ihracat destinasyonu)
+const TR_NAMES: Record<string, string> = {
+  DE: "almanya", US: "amerika abd", GB: "ingiltere birlesik krallik",
+  IQ: "irak", IT: "italya", FR: "fransa", ES: "ispanya",
+  NL: "hollanda", AE: "birlesik arap emirlikleri bae", SA: "suudi arabistan",
+  EG: "misir", BG: "bulgaristan", RO: "romanya", GR: "yunanistan",
+  PL: "polonya", RU: "rusya", CN: "cin", JP: "japonya",
+  KR: "guney kore", BR: "brezilya", IN: "hindistan", TR: "turkiye",
+  IL: "israil", SE: "isvec", NO: "norvec", DK: "danimarka",
+  CH: "isvicre", AT: "avusturya", BE: "belcika", CZ: "cekya cek cumhuriyeti",
+  HU: "macaristan", PT: "portekiz", IE: "irlanda", FI: "finlandiya",
+  AU: "avustralya", CA: "kanada", MX: "meksika", ZA: "guney afrika",
+  UA: "ukrayna", GE: "gurcistan", AZ: "azerbaycan", KZ: "kazakistan",
+  UZ: "ozbekistan", TN: "tunus", MA: "fas", LY: "libya",
+  SY: "suriye", JO: "urdun", LB: "lubnan", KW: "kuveyt",
+};
+
 function getCurrencyForCountry(
   currencies: Record<string, { name: string; symbol: string }>
 ): string {
@@ -42,7 +59,8 @@ export async function GET(request: Request) {
       (c) =>
         c.name.toLowerCase().includes(q) ||
         c.code.toLowerCase().includes(q) ||
-        c.capital.toLowerCase().includes(q)
+        c.capital.toLowerCase().includes(q) ||
+        (TR_NAMES[c.code]?.includes(q) ?? false)
     )
     .slice(0, 10)
     .map((c) => ({
