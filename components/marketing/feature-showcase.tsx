@@ -6,14 +6,24 @@ import {
   FileCheck,
   ChevronRight,
   Shield,
+  Target,
 } from "lucide-react";
 
 const features = [
   {
+    badge: "Pazar Analizi",
+    title: "Sektörüne Özel Pazar Verisi",
+    description:
+      "Hedef ülkenin sektörünüzden ne kadar ithal ettiğini, Türkiye'nin pazar payını ve en büyük rakipleri görün. HS kodu bazında kişiselleştirilmiş analiz.",
+    accentColor: "tg-violet",
+    icon: Target,
+    mockup: "market",
+  },
+  {
     badge: "Karşılaştırma",
     title: "Ülkeleri Yan Yana Kıyasla",
     description:
-      "2-5 hedef ülkeyi risk, döviz, tatil takvimi ve ticaret hacmi üzerinden karşılaştırın. Veriyle karar verin.",
+      "2-5 hedef ülkeyi risk, pazar uygunluğu, döviz ve ticaret hacmi üzerinden karşılaştırın. Veriyle karar verin.",
     accentColor: "tg-sky",
     icon: ArrowRightLeft,
     mockup: "comparison",
@@ -149,7 +159,55 @@ function ActionMockup() {
   );
 }
 
+function MarketMockup() {
+  return (
+    <div className="space-y-2.5">
+      <div className="rounded-lg border border-tg-violet/20 bg-tg-violet/[0.05] p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-xs font-semibold text-tg-violet">
+            Almanya — Tekstil (HS 62)
+          </span>
+          <span className="rounded-full bg-tg-emerald/15 px-2 py-0.5 text-[10px] font-bold text-tg-emerald">
+            82/100
+          </span>
+        </div>
+        <div className="space-y-1.5 text-[11px] text-tg-mist">
+          <div className="flex justify-between">
+            <span>Toplam İthalat</span>
+            <span className="font-medium text-tg-cloud">$4.2B</span>
+          </div>
+          <div className="flex justify-between">
+            <span>Türkiye Payı</span>
+            <span className="font-medium text-tg-violet">%8.3 — #4</span>
+          </div>
+          <div className="flex justify-between">
+            <span>Lider Rakip</span>
+            <span className="font-medium text-tg-cloud">Çin %28.4</span>
+          </div>
+        </div>
+      </div>
+      {[
+        { flag: "🇩🇪", name: "Almanya", score: 82, color: "text-tg-emerald" },
+        { flag: "🇬🇧", name: "İngiltere", score: 71, color: "text-tg-sky" },
+        { flag: "🇮🇹", name: "İtalya", score: 68, color: "text-tg-sky" },
+      ].map((c) => (
+        <div
+          key={c.name}
+          className="flex items-center justify-between rounded-lg border border-white/[0.04] bg-white/[0.02] px-3 py-2"
+        >
+          <div className="flex items-center gap-2">
+            <span>{c.flag}</span>
+            <span className="text-xs text-tg-cloud">{c.name}</span>
+          </div>
+          <span className={`text-sm font-bold ${c.color}`}>{c.score}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const mockupRenderers: Record<string, () => React.JSX.Element> = {
+  market: MarketMockup,
   comparison: ComparisonMockup,
   currency: CurrencyMockup,
   action: ActionMockup,
@@ -163,8 +221,8 @@ export function FeatureShowcase() {
           İhracat Kararlarınız İçin Her Şey
         </h2>
         <p className="mx-auto mt-4 max-w-2xl text-tg-mist">
-          Ülke karşılaştırmasından döviz takibine, aksiyon kartlarından sevkiyat
-          planlamasına kadar
+          Sektörel pazar analizinden rekabet haritasına, döviz takibinden
+          aksiyon kartlarına kadar
         </p>
       </div>
 

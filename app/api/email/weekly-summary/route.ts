@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { sendEmail } from "@/lib/email/resend";
 import { weeklySummaryEmail } from "@/lib/email/templates";
+import { getCurrencyChange } from "@/lib/api/frankfurter";
 
 /**
  * Haftalık portföy özet emaili
@@ -27,6 +28,9 @@ export async function POST(request: Request) {
         id: true,
         email: true,
         firstName: true,
+        watchedCountries: {
+          select: { currencyCode: true },
+        },
         _count: {
           select: {
             watchedCountries: true,
@@ -46,11 +50,37 @@ export async function POST(request: Request) {
     const results = [];
 
     for (const user of users) {
+      // En büyük döviz hareketi bul
+      let topCurrencyChange: { pair: string; change: string } | null = null;
+      try {
+        const currencies = [
+          ...new Set(
+            user.watchedCountries
+              .map((wc) => wc.currencyCode)
+              .filter((c): c is string => !!c && c !== "TRY")
+          ),
+        ];
+        let maxAbs = 0;
+        for (const cur of currencies) {
+          const result = await getCurrencyChange(cur, "TRY", 7);
+          if (result && Math.abs(result.change) > maxAbs) {
+            maxAbs = Math.abs(result.change);
+            const sign = result.change > 0 ? "+" : "";
+            topCurrencyChange = {
+              pair: `${cur}/TRY`,
+              change: `${sign}${result.change.toFixed(1)}%`,
+            };
+          }
+        }
+      } catch {
+        // Döviz verisi alınamazsa null bırak
+      }
+
       const { subject, html } = weeklySummaryEmail(user.firstName, {
         watchedCountries: user._count.watchedCountries,
         activeAlerts: user._count.alerts,
         reportsGenerated: user._count.reports,
-        topCurrencyChange: null, // Daha sonra döviz API'den çekilebilir
+        topCurrencyChange,
       });
 
       const result = await sendEmail({ to: user.email, subject, html });

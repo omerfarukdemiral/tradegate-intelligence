@@ -30,8 +30,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { generateCountryReport } from "@/lib/pdf/generate-report";
+import { generateCountryReport, generateMarketEntryReport } from "@/lib/pdf/generate-report";
 import { useAuth } from "@/lib/auth-context";
+import { SECTOR_LABELS, HS_CODE_LABELS } from "@/lib/sectors";
 import { toast } from "sonner";
 
 interface SearchResult {
@@ -46,7 +47,7 @@ interface SearchResult {
 interface SavedReport {
   id: string;
   title: string;
-  type: "country" | "comparison" | "currency";
+  type: "country" | "comparison" | "currency" | "market_entry";
   countryCode: string;
   countryName: string;
   createdAt: string;
@@ -88,11 +89,13 @@ export default function ReportsPage() {
   const createReport = async (country: SearchResult) => {
     setDialogOpen(false);
     setSearchQuery("");
-    const title = reportType === "country"
-      ? `${country.name} İhracat Analiz Raporu`
-      : reportType === "currency"
-        ? `${country.currencyCode}/TRY Döviz Raporu`
-        : `${country.name} Karşılaştırma Raporu`;
+    const title = reportType === "market_entry"
+      ? `${country.name} Pazar Giriş Raporu`
+      : reportType === "country"
+        ? `${country.name} İhracat Analiz Raporu`
+        : reportType === "currency"
+          ? `${country.currencyCode}/TRY Döviz Raporu`
+          : `${country.name} Karşılaştırma Raporu`;
     try {
       const res = await fetch("/api/user/reports", {
         method: "POST",
@@ -121,52 +124,134 @@ export default function ReportsPage() {
   const downloadReport = useCallback(async (report: SavedReport) => {
     setGenerating(report.id);
     try {
-      const [econRes, tradeRes, currencyRes, holidaysRes] = await Promise.all([
-        fetch(`/api/economic/${report.countryCode}`).then((r) => r.ok ? r.json() : null),
-        fetch(`/api/trade/${report.countryCode}`).then((r) => r.ok ? r.json() : null),
-        fetch(`/api/currency/trend?base=${report.type === "currency" ? report.countryCode : "EUR"}&target=TRY&days=30`).then((r) => r.ok ? r.json() : null),
-        fetch(`/api/holidays/${report.countryCode}?days=90`).then((r) => r.ok ? r.json() : null),
-      ]);
-      generateCountryReport({
-        title: report.title,
-        date: new Date(report.createdAt).toLocaleDateString("tr-TR"),
-        countryName: report.countryName,
-        countryCode: report.countryCode,
-        economic: {
-          gdp: econRes?.gdpFormatted ?? "N/A",
-          inflation: econRes?.inflation != null ? `%${econRes.inflation.toFixed(1)}` : "N/A",
-          unemployment: econRes?.unemployment != null ? `%${econRes.unemployment.toFixed(1)}` : "N/A",
-          riskScore: econRes?.riskScore?.toFixed(1) ?? "N/A",
-          riskLevel: econRes?.riskLevel ?? "Orta",
-          lpi: econRes?.lpiScore != null ? `${econRes.lpiScore.toFixed(1)}/5` : "N/A",
-          tradePctGdp: econRes?.tradePctGdp != null ? `%${econRes.tradePctGdp.toFixed(0)}` : "N/A",
-        },
-        trade: {
-          exportFormatted: tradeRes?.exportFormatted ?? "N/A",
-          importFormatted: tradeRes?.importFormatted ?? "N/A",
-          totalFormatted: tradeRes?.totalFormatted ?? "N/A",
-          balanceFormatted: tradeRes?.balanceFormatted ?? "N/A",
-          topSectors: tradeRes?.topExportSectors?.map((s: { sectorName: string; share: number }) => ({ name: s.sectorName, share: s.share.toFixed(0) })) ?? [],
-        },
-        currency: {
-          pair: currencyRes?.pair ?? "EUR/TRY",
-          rate: currencyRes?.currentRate?.toFixed(4) ?? "N/A",
-          change7d: currencyRes?.change7d ?? "N/A",
-          change30d: currencyRes?.change30d ?? "N/A",
-        },
-        holidays: {
-          businessDays: holidaysRes?.businessDaysNext30 ?? 0,
-          totalHolidays: holidaysRes?.totalUpcoming ?? 0,
-          upcoming: holidaysRes?.holidays?.slice(0, 5).map((h: { localName: string; date: string }) => ({ name: h.localName, date: new Date(h.date).toLocaleDateString("tr-TR") })) ?? [],
-        },
-      });
-      toast.success("PDF raporu indirildi");
+      if (report.type === "market_entry") {
+        // Pazar Giriş Raporu — sektörel veriler
+        const [marketRes, econRes] = await Promise.all([
+          fetch(`/api/market/${report.countryCode}`).then((r) => r.ok ? r.json() : null),
+          fetch(`/api/economic/${report.countryCode}`).then((r) => r.ok ? r.json() : null),
+        ]);
+
+        if (!marketRes?.market) {
+          toast.error("Pazar verisi alınamadı. Firma profilinizi tamamlayın.");
+          return;
+        }
+
+        const m = marketRes.market;
+        const fs = marketRes.fitScore;
+        const formatVal = (v: number) => {
+          if (v >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
+          if (v >= 1e6) return `$${(v / 1e6).toFixed(0)}M`;
+          if (v >= 1e3) return `$${(v / 1e3).toFixed(0)}K`;
+          return `$${v.toFixed(0)}`;
+        };
+
+        generateMarketEntryReport({
+          countryName: report.countryName,
+          countryCode: report.countryCode,
+          date: new Date(report.createdAt).toLocaleDateString("tr-TR"),
+          companyName: user?.company ?? user?.firstName ?? "N/A",
+          sectorLabel: SECTOR_LABELS[user?.sector ?? ""] ?? "Belirtilmedi",
+          hsCode: `${user?.hsCode ?? marketRes.meta?.hsCode ?? "N/A"} — ${HS_CODE_LABELS[user?.hsCode ?? ""] ?? ""}`,
+          market: {
+            totalImport: m.demand?.formatted ?? "N/A",
+            year: m.demand?.year ?? new Date().getFullYear() - 1,
+            turkeyExport: m.turkeyShare?.formatted ?? "N/A",
+            turkeyShare: `%${m.turkeyShare?.sharePercent?.toFixed(1) ?? "0"}`,
+            turkeyRank: m.turkeyShare?.rank ?? 0,
+          },
+          competitors: (m.competitors ?? []).map((c: { countryName: string; share: number; formatted: string }) => ({
+            name: c.countryName,
+            share: `%${c.share.toFixed(1)}`,
+            value: c.formatted,
+          })),
+          trend: (m.trend ?? []).map((t: { year: number; importValue: number }) => ({
+            year: t.year,
+            value: formatVal(t.importValue),
+          })),
+          fitScore: {
+            total: fs?.total ?? 0,
+            label: fs?.label ?? "N/A",
+            breakdown: fs?.breakdown ?? {
+              marketSize: 0, growth: 0, competition: 0,
+              risk: 0, logistics: 0, tradeEase: 0, currencyStability: 0,
+            },
+          },
+          economic: {
+            gdp: econRes?.gdpFormatted ?? "N/A",
+            inflation: econRes?.inflation != null ? `%${econRes.inflation.toFixed(1)}` : "N/A",
+            unemployment: econRes?.unemployment != null ? `%${econRes.unemployment.toFixed(1)}` : "N/A",
+            riskScore: econRes?.riskScore?.toFixed(1) ?? "N/A",
+            riskLevel: econRes?.riskLevel ?? "Orta",
+            lpi: econRes?.lpiScore != null ? `${econRes.lpiScore.toFixed(1)}/5` : "N/A",
+          },
+          currency: {
+            pair: marketRes.meta?.currency ? `${marketRes.meta.currency}/TRY` : "EUR/TRY",
+            rate: marketRes.meta?.currencyRate?.toFixed(4) ?? "N/A",
+            volatility: marketRes.meta?.volatility != null ? `%${Math.abs(marketRes.meta.volatility).toFixed(1)}` : "N/A",
+          },
+          customs: {
+            tariff: marketRes.meta?.tariff != null ? `%${marketRes.meta.tariff}` : "N/A",
+            agreement: marketRes.meta?.hasTradeAgreement ? "Evet (Tercihli Tarife)" : null,
+            docs: [
+              "Ticari Fatura (Commercial Invoice)",
+              "Ceki Listesi (Packing List)",
+              "Konsimento / CMR (Bill of Lading)",
+              "Mense Sahadetnamesi (Certificate of Origin)",
+              marketRes.meta?.hasTradeAgreement ? "A.TR / EUR.1 Dolasim Belgesi" : "Genel Dolasim Belgesi",
+            ],
+          },
+        });
+        toast.success("Pazar Giriş Raporu indirildi");
+      } else {
+        // Standart ülke raporu
+        const [econRes, tradeRes, currencyRes, holidaysRes] = await Promise.all([
+          fetch(`/api/economic/${report.countryCode}`).then((r) => r.ok ? r.json() : null),
+          fetch(`/api/trade/${report.countryCode}`).then((r) => r.ok ? r.json() : null),
+          fetch(`/api/currency/trend?base=${report.type === "currency" ? report.countryCode : "EUR"}&target=TRY&days=30`).then((r) => r.ok ? r.json() : null),
+          fetch(`/api/holidays/${report.countryCode}?days=90`).then((r) => r.ok ? r.json() : null),
+        ]);
+        generateCountryReport({
+          title: report.title,
+          date: new Date(report.createdAt).toLocaleDateString("tr-TR"),
+          countryName: report.countryName,
+          countryCode: report.countryCode,
+          economic: {
+            gdp: econRes?.gdpFormatted ?? "N/A",
+            inflation: econRes?.inflation != null ? `%${econRes.inflation.toFixed(1)}` : "N/A",
+            unemployment: econRes?.unemployment != null ? `%${econRes.unemployment.toFixed(1)}` : "N/A",
+            riskScore: econRes?.riskScore?.toFixed(1) ?? "N/A",
+            riskLevel: econRes?.riskLevel ?? "Orta",
+            lpi: econRes?.lpiScore != null ? `${econRes.lpiScore.toFixed(1)}/5` : "N/A",
+            tradePctGdp: econRes?.tradePctGdp != null ? `%${econRes.tradePctGdp.toFixed(0)}` : "N/A",
+          },
+          trade: {
+            exportFormatted: tradeRes?.exportFormatted ?? "N/A",
+            importFormatted: tradeRes?.importFormatted ?? "N/A",
+            totalFormatted: tradeRes?.totalFormatted ?? "N/A",
+            balanceFormatted: tradeRes?.balanceFormatted ?? "N/A",
+            topSectors: tradeRes?.topExportSectors?.map((s: { sectorName: string; share: number }) => ({ name: s.sectorName, share: s.share.toFixed(0) })) ?? [],
+          },
+          currency: {
+            pair: currencyRes?.pair ?? "EUR/TRY",
+            rate: currencyRes?.currentRate?.toFixed(4) ?? "N/A",
+            change7d: currencyRes?.change7d ?? "N/A",
+            change30d: currencyRes?.change30d ?? "N/A",
+          },
+          holidays: {
+            businessDays: holidaysRes?.businessDaysNext30 ?? 0,
+            totalHolidays: holidaysRes?.totalUpcoming ?? 0,
+            upcoming: holidaysRes?.holidays?.slice(0, 5).map((h: { localName: string; date: string }) => ({ name: h.localName, date: new Date(h.date).toLocaleDateString("tr-TR") })) ?? [],
+          },
+        });
+        toast.success("PDF raporu indirildi");
+      }
     } catch {
       toast.error("Rapor oluşturulurken bir hata oluştu");
     } finally { setGenerating(null); }
-  }, []);
+  }, [user]);
 
   const reportTypeInfo = {
+    market_entry: { icon: TrendingUp, color: "text-tg-violet", bg: "bg-tg-violet/10" },
     country: { icon: Globe, color: "text-tg-sky", bg: "bg-tg-sky/10" },
     currency: { icon: TrendingUp, color: "text-tg-amber", bg: "bg-tg-amber/10" },
     comparison: { icon: FileText, color: "text-tg-violet", bg: "bg-tg-violet/10" },
@@ -194,11 +279,15 @@ export default function ReportsPage() {
             <Select value={reportType} onValueChange={setReportType}>
               <SelectTrigger className="border-white/[0.08] bg-white/[0.03] text-tg-cloud"><SelectValue /></SelectTrigger>
               <SelectContent className="border-white/[0.08] bg-tg-slate">
+                <SelectItem value="market_entry">Pazar Giriş Raporu</SelectItem>
                 <SelectItem value="country">Ülke Analiz Raporu</SelectItem>
                 <SelectItem value="currency">Döviz Trend Raporu</SelectItem>
                 <SelectItem value="comparison">Karşılaştırma Raporu</SelectItem>
               </SelectContent>
             </Select>
+            {reportType === "market_entry" && !user?.profileCompleted && (
+              <p className="text-xs text-tg-amber">Pazar giriş raporu için firma profilinizi tamamlamanız gerekiyor.</p>
+            )}
             <div className="relative">
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-tg-mist/50" />
               <Input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Ülke seçin..." className="border-white/[0.08] bg-white/[0.03] pl-10 text-tg-cloud placeholder:text-tg-mist/40" />
@@ -248,7 +337,7 @@ export default function ReportsPage() {
                     <div>
                       <div className="text-sm font-medium text-tg-cloud">{report.title}</div>
                       <div className="flex items-center gap-2 text-[11px] text-tg-mist/50">
-                        <span>{report.type === "country" ? "Ülke Analizi" : report.type === "currency" ? "Döviz Analizi" : "Karşılaştırma"}</span>
+                        <span>{report.type === "market_entry" ? "Pazar Giriş" : report.type === "country" ? "Ülke Analizi" : report.type === "currency" ? "Döviz Analizi" : "Karşılaştırma"}</span>
                         <span>·</span>
                         <span>{new Date(report.createdAt).toLocaleDateString("tr-TR")}</span>
                       </div>

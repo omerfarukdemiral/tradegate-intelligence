@@ -15,10 +15,43 @@ enum Plan {
   kurumsal
 }
 
+enum Sector {
+  tekstil
+  gida
+  otomotiv
+  makine
+  kimya
+  demir_celik
+  insaat
+  mobilya
+  tarim
+  elektronik
+  seramik
+  madencilik
+  saglik
+  kozmetik
+  diger
+}
+
+enum CompanySize {
+  micro
+  small
+  medium
+  large
+}
+
+enum ExportExperience {
+  none
+  beginner
+  intermediate
+  experienced
+}
+
 enum ReportType {
   country
   comparison
   currency
+  market_entry
 }
 
 enum ReportStatus {
@@ -74,13 +107,23 @@ model User {
   passwordHash   String?   @map("password_hash")
   firstName      String    @map("first_name")
   lastName       String    @map("last_name")
-  company        String?
-  plan           Plan      @default(kesif)
-  trialEndsAt    DateTime? @map("trial_ends_at")
-  onboardingDone Boolean   @default(false) @map("onboarding_done")
-  oauthProvider  String?   @map("oauth_provider")
-  oauthId        String?   @map("oauth_id")
-  avatarUrl      String?   @map("avatar_url")
+  company          String?
+  plan             Plan      @default(kesif)
+  trialEndsAt      DateTime? @map("trial_ends_at")
+  onboardingDone   Boolean   @default(false) @map("onboarding_done")
+  oauthProvider    String?   @map("oauth_provider")
+  oauthId          String?   @map("oauth_id")
+  avatarUrl        String?   @map("avatar_url")
+
+  // ─── Company Profile ───
+  sector           Sector?
+  hsCode           String?   @map("hs_code")
+  companySize      CompanySize? @map("company_size")
+  exportExperience ExportExperience? @map("export_experience")
+  annualRevenue    String?   @map("annual_revenue")
+  primaryProducts  String?   @map("primary_products")
+  targetRegions    String?   @map("target_regions")
+  profileCompleted Boolean   @default(false) @map("profile_completed")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 

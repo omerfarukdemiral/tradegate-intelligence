@@ -17,6 +17,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AddCountryDialog } from "./add-country-dialog";
+import { DashboardInsights } from "./dashboard-insights";
+import { MarketFitRanking } from "./market-fit-ranking";
 import { useWatchedCountriesDB } from "@/lib/hooks/use-watched-countries-db";
 import { useAuth } from "@/lib/auth-context";
 
@@ -261,6 +263,20 @@ export function WatchedCountriesPanel() {
           </Card>
         ))}
       </div>
+
+      {/* Insights */}
+      <DashboardInsights />
+
+      {/* Market Fit Ranking */}
+      {user?.profileCompleted && countries.length > 0 && (
+        <MarketFitRanking
+          countries={countries.map((c) => ({
+            code: c.code,
+            name: c.name,
+            flag: c.flag,
+          }))}
+        />
+      )}
 
       {/* Countries List */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">

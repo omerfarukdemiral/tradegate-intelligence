@@ -36,6 +36,15 @@ async function main() {
       subscriptionStatus: "active",
       onboardingDone: true,
       trialEndsAt: null,
+      // Firma profili
+      sector: "tekstil",
+      hsCode: "62",
+      companySize: "small",
+      exportExperience: "beginner",
+      annualRevenue: "5-25M",
+      primaryProducts: "Kadın giyim, çocuk giyim, denim",
+      targetRegions: "europe,middle_east",
+      profileCompleted: true,
     },
     create: {
       email: "demo@tradegate.io",
@@ -47,6 +56,15 @@ async function main() {
       subscriptionStatus: "active",
       onboardingDone: true,
       trialEndsAt: null,
+      // Firma profili
+      sector: "tekstil",
+      hsCode: "62",
+      companySize: "small",
+      exportExperience: "beginner",
+      annualRevenue: "5-25M",
+      primaryProducts: "Kadın giyim, çocuk giyim, denim",
+      targetRegions: "europe,middle_east",
+      profileCompleted: true,
     },
   });
 
@@ -423,6 +441,20 @@ async function main() {
       countryCode: "GB",
       countryName: "Birleşik Krallık",
       createdAt: daysAgo(15),
+    },
+    {
+      title: "Almanya Pazar Giriş Raporu — Tekstil (HS 62)",
+      type: "market_entry" as const,
+      countryCode: "DE",
+      countryName: "Almanya",
+      createdAt: daysAgo(1),
+    },
+    {
+      title: "İtalya Pazar Giriş Raporu — Tekstil (HS 62)",
+      type: "market_entry" as const,
+      countryCode: "IT",
+      countryName: "İtalya",
+      createdAt: daysAgo(4),
     },
   ];
 

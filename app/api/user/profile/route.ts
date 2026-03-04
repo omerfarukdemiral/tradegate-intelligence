@@ -13,7 +13,19 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { firstName, lastName, company } = await request.json();
+  const {
+    firstName,
+    lastName,
+    company,
+    sector,
+    hsCode,
+    companySize,
+    exportExperience,
+    annualRevenue,
+    primaryProducts,
+    targetRegions,
+    profileCompleted,
+  } = await request.json();
 
   const user = await prisma.user.update({
     where: { id: payload.userId },
@@ -21,6 +33,14 @@ export async function PUT(request: NextRequest) {
       firstName: firstName ?? undefined,
       lastName: lastName ?? undefined,
       company: company ?? undefined,
+      sector: sector ?? undefined,
+      hsCode: hsCode ?? undefined,
+      companySize: companySize ?? undefined,
+      exportExperience: exportExperience ?? undefined,
+      annualRevenue: annualRevenue ?? undefined,
+      primaryProducts: primaryProducts ?? undefined,
+      targetRegions: targetRegions ?? undefined,
+      profileCompleted: profileCompleted ?? undefined,
     },
     select: {
       id: true,
@@ -31,6 +51,15 @@ export async function PUT(request: NextRequest) {
       plan: true,
       trialEndsAt: true,
       onboardingDone: true,
+      subscriptionStatus: true,
+      sector: true,
+      hsCode: true,
+      companySize: true,
+      exportExperience: true,
+      annualRevenue: true,
+      primaryProducts: true,
+      targetRegions: true,
+      profileCompleted: true,
     },
   });
 

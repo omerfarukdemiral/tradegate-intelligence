@@ -27,6 +27,7 @@ import { getTradeData } from "@/lib/api/comtrade";
 import { getWeatherForecast } from "@/lib/api/open-meteo";
 import { CurrencyChart } from "@/components/platform/currency-chart";
 import { CountryActions } from "@/components/platform/country-actions";
+import { MarketTab } from "@/components/platform/market-tab";
 
 interface PageProps {
   params: Promise<{ code: string }>;
@@ -206,6 +207,7 @@ export default async function CountryProfilePage({ params }: PageProps) {
       <Tabs defaultValue="genel" className="space-y-4">
         <TabsList className="border-white/[0.06] bg-tg-slate/50">
           <TabsTrigger value="genel">Genel</TabsTrigger>
+          <TabsTrigger value="pazar">Pazar</TabsTrigger>
           <TabsTrigger value="ekonomi">Ekonomi</TabsTrigger>
           <TabsTrigger value="doviz">Döviz</TabsTrigger>
           <TabsTrigger value="takvim">Takvim</TabsTrigger>
@@ -319,6 +321,11 @@ export default async function CountryProfilePage({ params }: PageProps) {
               </CardContent>
             </Card>
           </div>
+        </TabsContent>
+
+        {/* PAZAR — Sektörel Pazar Analizi */}
+        <TabsContent value="pazar">
+          <MarketTab countryCode={upperCode} countryName={country.name} />
         </TabsContent>
 
         {/* EKONOMİ — World Bank gerçek verisi */}

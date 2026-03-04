@@ -12,6 +12,8 @@ import {
   X,
   Loader2,
   Search,
+  Target,
+  BarChart3,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +26,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { useAuth } from "@/lib/auth-context";
 
 interface SearchResult {
   code: string;
@@ -48,9 +51,15 @@ interface CompareCountry {
   lpi: string;
   businessDays: number;
   holidays: number;
+  // Sektörel metrikler
+  fitScore: number | null;
+  fitLabel: string;
+  sectoralImport: string;
+  turkeyShare: string;
 }
 
 export default function ComparisonPage() {
+  const { user } = useAuth();
   const [selectedCodes, setSelectedCodes] = useState<
     { code: string; flag: string; name: string; currencyCode: string }[]
   >([
@@ -101,18 +110,31 @@ export default function ComparisonPage() {
         }
       }
 
-      // Tatil verilerini fetch et
-      const holidayResults = await Promise.all(
-        selectedCodes.map((c) =>
-          fetch(`/api/holidays/${c.code}?days=30`)
-            .then((r) => (r.ok ? r.json() : null))
-            .catch(() => null)
-        )
-      );
+      // Tatil + Market verilerini paralel fetch et
+      const hasProfile = user?.profileCompleted;
+      const [holidayResults, marketResults] = await Promise.all([
+        Promise.all(
+          selectedCodes.map((c) =>
+            fetch(`/api/holidays/${c.code}?days=30`)
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+          )
+        ),
+        hasProfile
+          ? Promise.all(
+              selectedCodes.map((c) =>
+                fetch(`/api/market/${c.code}`)
+                  .then((r) => (r.ok ? r.json() : null))
+                  .catch(() => null)
+              )
+            )
+          : Promise.resolve(selectedCodes.map(() => null)),
+      ]);
 
       const data: CompareCountry[] = selectedCodes.map((sel, i) => {
         const econ = economicResults[i];
         const hol = holidayResults[i];
+        const mkt = marketResults[i];
         const cur = sel.currencyCode;
 
         return {
@@ -140,6 +162,12 @@ export default function ComparisonPage() {
               : "N/A",
           businessDays: hol?.businessDaysNext30 ?? 0,
           holidays: hol?.totalUpcoming ?? 0,
+          fitScore: mkt?.fitScore?.total ?? null,
+          fitLabel: mkt?.fitScore?.label ?? "",
+          sectoralImport: mkt?.market?.demand?.formatted ?? "N/A",
+          turkeyShare: mkt?.market?.turkeyShare?.sharePercent != null
+            ? `%${mkt.market.turkeyShare.sharePercent.toFixed(1)}`
+            : "N/A",
         };
       });
 
@@ -149,7 +177,7 @@ export default function ComparisonPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedCodes]);
+  }, [selectedCodes, user?.profileCompleted]);
 
   useEffect(() => {
     fetchComparisonData();
@@ -414,6 +442,62 @@ export default function ComparisonPage() {
               ))}
             </div>
           ))}
+
+          {/* Sektörel Metrikler (profil tamamlanmışsa) */}
+          {user?.profileCompleted && countries.some(c => c.fitScore !== null) && (
+            <>
+              {[
+                {
+                  icon: Target,
+                  label: "Pazar Uygunluk",
+                  render: (c: CompareCountry) => (
+                    c.fitScore !== null ? (
+                      <>
+                        <span className={`font-serif text-xl font-semibold ${
+                          c.fitScore >= 80 ? "text-tg-emerald"
+                          : c.fitScore >= 60 ? "text-tg-sky"
+                          : c.fitScore >= 40 ? "text-tg-amber"
+                          : "text-tg-rose"
+                        }`}>
+                          {c.fitScore}
+                        </span>
+                        <span className="ml-1 text-xs text-tg-mist">/100</span>
+                        <div className="mt-0.5 text-[11px] text-tg-mist">{c.fitLabel}</div>
+                      </>
+                    ) : (
+                      <span className="text-xs text-tg-mist/50">N/A</span>
+                    )
+                  ),
+                },
+                {
+                  icon: BarChart3,
+                  label: "Sektörel İthalat",
+                  render: (c: CompareCountry) => (
+                    <>
+                      <span className="font-serif text-xl font-semibold text-tg-snow">
+                        {c.sectoralImport}
+                      </span>
+                      <div className="mt-0.5 text-[11px] text-tg-mist">
+                        TR Payı: {c.turkeyShare}
+                      </div>
+                    </>
+                  ),
+                },
+              ].map((row) => (
+                <div key={row.label} className="grid gap-4" style={gridStyle}>
+                  <div className="flex items-center gap-2 self-center text-sm text-tg-mist">
+                    <row.icon className="size-4" />
+                    {row.label}
+                  </div>
+                  {countries.map((c) => (
+                    <Card key={c.code} className="border-tg-violet/10 bg-tg-violet/[0.03]">
+                      <CardContent className="p-4">{row.render(c)}</CardContent>
+                    </Card>
+                  ))}
+                </div>
+              ))}
+            </>
+          )}
 
           {/* LPI Comparison */}
           <Card className="border-white/[0.06] bg-tg-slate/50">

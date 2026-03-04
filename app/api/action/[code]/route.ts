@@ -5,7 +5,11 @@ import { getUpcomingHolidays, getBusinessDays } from "@/lib/api/nager-date";
 import { getTradeData } from "@/lib/api/comtrade";
 import { getWeatherForecast } from "@/lib/api/open-meteo";
 import { getCurrencyTrend, getCurrencyChange } from "@/lib/api/frankfurter";
+import { getMarketAnalysis } from "@/lib/api/market-analysis";
 import { cached, TTL } from "@/lib/cache";
+import { getAuthToken, verifyToken } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { SECTOR_LABELS } from "@/lib/sectors";
 import {
   generatePaymentRecommendations,
   generateShippingRecommendation,
@@ -22,6 +26,24 @@ export async function GET(
 ) {
   const { code } = await params;
   const upper = code.toUpperCase();
+
+  // Kullanıcı sektör bilgisini al (opsiyonel — auth olmasa da çalışır)
+  let userHsCode: string | null = null;
+  let userSector: string | null = null;
+  try {
+    const token = await getAuthToken();
+    if (token) {
+      const payload = verifyToken(token);
+      if (payload) {
+        const user = await prisma.user.findUnique({
+          where: { id: payload.userId },
+          select: { hsCode: true, sector: true },
+        });
+        userHsCode = user?.hsCode ?? null;
+        userSector = user?.sector ?? null;
+      }
+    }
+  } catch { /* continue without sector */ }
 
   try {
     const data = await cached<ActionCardData | null>(
@@ -73,7 +95,39 @@ export async function GET(
         const customs = generateCustomsEstimate(upper, country.region);
         const risk = generateRiskAssessment(economic);
 
+        // Sektörel pazar verisi (varsa)
+        let marketContext: {
+          sectorLabel: string;
+          demandFormatted: string;
+          turkeySharePercent: number;
+          topCompetitor: string;
+          topCompetitorShare: number;
+        } | null = null;
+
+        if (userHsCode) {
+          try {
+            const marketData = await getMarketAnalysis(upper, userHsCode);
+            if (marketData && marketData.demand.totalImport > 0) {
+              const topComp = marketData.competitors.find((c) => !c.isTurkey);
+              marketContext = {
+                sectorLabel: userSector ? (SECTOR_LABELS[userSector] ?? userSector) : `HS ${userHsCode}`,
+                demandFormatted: marketData.demand.formatted,
+                turkeySharePercent: marketData.turkeyShare.sharePercent,
+                topCompetitor: topComp?.countryName ?? "N/A",
+                topCompetitorShare: topComp?.share ?? 0,
+              };
+            }
+          } catch { /* continue without market data */ }
+        }
+
         const topPayment = payment.find((p) => p.suitability === "Önerilen");
+
+        // Summary'yi sektörel bilgiyle zenginleştir
+        let sectorSuffix = "";
+        if (marketContext) {
+          sectorSuffix = ` ${marketContext.sectorLabel} sektöründe ${country.name} ${marketContext.demandFormatted} ithalat yapıyor, Türkiye %${marketContext.turkeySharePercent.toFixed(1)} payla pazarda yer alıyor.`;
+        }
+
         const summary = generateSummary({
           countryName: country.name,
           riskLevel: economic.riskLevel,
@@ -82,7 +136,7 @@ export async function GET(
           currencyVolatility: currencyStrategy.volatility,
           hedgeUrgency: currencyStrategy.hedgeUrgency,
           transitDays: shipping.estimatedTransitDays,
-        });
+        }) + sectorSuffix;
 
         return {
           country: {
@@ -100,6 +154,7 @@ export async function GET(
           customs,
           risk,
           summary,
+          marketContext,
           // Extra for client
           tradeData: tradeData
             ? {
@@ -108,7 +163,7 @@ export async function GET(
                 topSectors: tradeData.topExportSectors.slice(0, 3),
               }
             : null,
-        } as ActionCardData & { tradeData: unknown };
+        } as ActionCardData & { tradeData: unknown; marketContext: unknown };
       }
     );
 

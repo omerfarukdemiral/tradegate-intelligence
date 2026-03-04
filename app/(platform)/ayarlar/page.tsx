@@ -12,6 +12,7 @@ import {
   Eye,
   EyeOff,
   AlertCircle,
+  Building2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,9 +28,26 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useAuth, type UserProfile } from "@/lib/auth-context";
 import { PlanUpgradeDialog } from "@/components/platform/plan-upgrade-dialog";
 import { toast } from "sonner";
+import {
+  SECTOR_LABELS,
+  COMPANY_SIZE_LABELS,
+  EXPORT_EXPERIENCE_LABELS,
+  REVENUE_BRACKETS,
+  REGION_OPTIONS,
+  SECTOR_HS_MAPPING,
+  HS_CODE_LABELS,
+  getPrimaryHsCode,
+} from "@/lib/sectors";
 
 const PLAN_LABELS: Record<string, string> = {
   kesif: "Keşif Planı",
@@ -82,6 +100,19 @@ function SettingsForm({
   const [email] = useState(profile.email);
   const [company, setCompany] = useState(profile.company ?? "");
 
+  // Company profile
+  const [sector, setSector] = useState(profile.sector ?? "");
+  const [hsCode, setHsCode] = useState(profile.hsCode ?? "");
+  const [compSize, setCompSize] = useState(profile.companySize ?? "");
+  const [expExperience, setExpExperience] = useState(profile.exportExperience ?? "");
+  const [annualRev, setAnnualRev] = useState(profile.annualRevenue ?? "");
+  const [primaryProds, setPrimaryProds] = useState(profile.primaryProducts ?? "");
+  const [targetRegs, setTargetRegs] = useState<string[]>(
+    profile.targetRegions ? profile.targetRegions.split(",") : []
+  );
+  const [companySaving, setCompanySaving] = useState(false);
+  const [companySaved, setCompanySaved] = useState(false);
+
   const [notifications, setNotifications] = useState<NotificationPrefs>({
     currencyAlerts: true,
     holidayAlerts: true,
@@ -128,6 +159,48 @@ function SettingsForm({
     toast.success("Profil bilgileri kaydedildi");
     setTimeout(() => setSaved(false), 2000);
   };
+
+  const handleSaveCompanyProfile = async () => {
+    setCompanySaving(true);
+    await fetch("/api/user/profile", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sector: sector || null,
+        hsCode: hsCode || null,
+        companySize: compSize || null,
+        exportExperience: expExperience || null,
+        annualRevenue: annualRev || null,
+        primaryProducts: primaryProds || null,
+        targetRegions: targetRegs.length > 0 ? targetRegs.join(",") : null,
+        profileCompleted: !!sector,
+      }),
+    });
+    await refreshProfile();
+    setCompanySaving(false);
+    setCompanySaved(true);
+    toast.success("Firma profili kaydedildi");
+    setTimeout(() => setCompanySaved(false), 2000);
+  };
+
+  const handleSectorChange = (val: string) => {
+    setSector(val);
+    const primary = getPrimaryHsCode(val);
+    if (primary) setHsCode(primary);
+  };
+
+  const toggleTargetRegion = (value: string) => {
+    setTargetRegs((prev) =>
+      prev.includes(value) ? prev.filter((r) => r !== value) : [...prev, value]
+    );
+  };
+
+  const availableHsCodes = sector
+    ? (SECTOR_HS_MAPPING[sector] ?? []).map((code) => ({
+        code,
+        label: HS_CODE_LABELS[code] ?? code,
+      }))
+    : [];
 
   const toggleNotification = useCallback(
     async (key: keyof NotificationPrefs) => {
@@ -285,6 +358,135 @@ function SettingsForm({
               <Check className="mr-1.5 size-4" />
             ) : null}
             {saved ? "Kaydedildi" : "Kaydet"}
+          </Button>
+        </CardContent>
+      </Card>
+
+      {/* Company Profile */}
+      <Card className="border-white/[0.06] bg-tg-slate/50">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base text-tg-cloud">
+            <Building2 className="size-4" />
+            Firma Profili
+          </CardTitle>
+          <p className="text-xs text-tg-mist">
+            Sektörel pazar analizi için firma bilgilerinizi tamamlayın
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label className="text-tg-cloud">Sektör</Label>
+              <Select value={sector} onValueChange={handleSectorChange}>
+                <SelectTrigger className="border-white/[0.08] bg-white/[0.03] text-tg-cloud">
+                  <SelectValue placeholder="Seçin" />
+                </SelectTrigger>
+                <SelectContent className="border-white/[0.08] bg-tg-slate">
+                  {Object.entries(SECTOR_LABELS).map(([key, label]) => (
+                    <SelectItem key={key} value={key}>{label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {availableHsCodes.length > 0 && (
+              <div className="space-y-2">
+                <Label className="text-tg-cloud">HS Kodu</Label>
+                <Select value={hsCode} onValueChange={setHsCode}>
+                  <SelectTrigger className="border-white/[0.08] bg-white/[0.03] text-tg-cloud">
+                    <SelectValue placeholder="Seçin" />
+                  </SelectTrigger>
+                  <SelectContent className="border-white/[0.08] bg-tg-slate max-h-60">
+                    {availableHsCodes.map(({ code, label }) => (
+                      <SelectItem key={code} value={code}>
+                        {code} — {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <Label className="text-tg-cloud">Ana Ürünler</Label>
+            <Input
+              value={primaryProds}
+              onChange={(e) => setPrimaryProds(e.target.value)}
+              placeholder="Örn: Kadın dış giyim, erkek takım elbise"
+              className="border-white/[0.08] bg-white/[0.03] text-tg-cloud"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label className="text-tg-cloud">Firma Büyüklüğü</Label>
+              <Select value={compSize} onValueChange={setCompSize}>
+                <SelectTrigger className="border-white/[0.08] bg-white/[0.03] text-tg-cloud">
+                  <SelectValue placeholder="Seçin" />
+                </SelectTrigger>
+                <SelectContent className="border-white/[0.08] bg-tg-slate">
+                  {Object.entries(COMPANY_SIZE_LABELS).map(([key, label]) => (
+                    <SelectItem key={key} value={key}>{label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-tg-cloud">İhracat Deneyimi</Label>
+              <Select value={expExperience} onValueChange={setExpExperience}>
+                <SelectTrigger className="border-white/[0.08] bg-white/[0.03] text-tg-cloud">
+                  <SelectValue placeholder="Seçin" />
+                </SelectTrigger>
+                <SelectContent className="border-white/[0.08] bg-tg-slate">
+                  {Object.entries(EXPORT_EXPERIENCE_LABELS).map(([key, label]) => (
+                    <SelectItem key={key} value={key}>{label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label className="text-tg-cloud">Yıllık Ciro</Label>
+            <Select value={annualRev} onValueChange={setAnnualRev}>
+              <SelectTrigger className="border-white/[0.08] bg-white/[0.03] text-tg-cloud">
+                <SelectValue placeholder="Seçin" />
+              </SelectTrigger>
+              <SelectContent className="border-white/[0.08] bg-tg-slate">
+                {REVENUE_BRACKETS.map(({ value, label }) => (
+                  <SelectItem key={value} value={value}>{label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label className="text-tg-cloud">Hedef Bölgeler</Label>
+            <div className="flex flex-wrap gap-2">
+              {REGION_OPTIONS.map(({ value, label }) => (
+                <button
+                  key={value}
+                  onClick={() => toggleTargetRegion(value)}
+                  className={`rounded-full border px-3 py-1 text-xs transition-colors ${
+                    targetRegs.includes(value)
+                      ? "border-tg-emerald/40 bg-tg-emerald/10 text-tg-cloud"
+                      : "border-white/[0.06] text-tg-mist hover:border-white/[0.12]"
+                  }`}
+                >
+                  {targetRegs.includes(value) && "✓ "}
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <Button size="sm" onClick={handleSaveCompanyProfile} disabled={companySaving}>
+            {companySaving ? (
+              <Loader2 className="mr-1.5 size-4 animate-spin" />
+            ) : companySaved ? (
+              <Check className="mr-1.5 size-4" />
+            ) : null}
+            {companySaved ? "Kaydedildi" : "Firma Profilini Kaydet"}
           </Button>
         </CardContent>
       </Card>

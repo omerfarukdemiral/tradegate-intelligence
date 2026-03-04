@@ -12,11 +12,12 @@ export const PRICING_PLANS = [
     usdEquiv: "~$45",
     target: "Yeni ihracata başlayan KOBİ'ler",
     features: [
-      "5 ülke raporu/ay",
+      "Sektörel pazar analizi (3 ülke)",
+      "Pazar uygunluk skoru",
       "Temel risk skoru + iş takvimi",
       "Döviz trendi (30 gün)",
       "Ülke karşılaştırma (2 ülke)",
-      "Devlet teşvik rapor formatı",
+      "5 ülke raporu/ay",
     ],
     cta: "Ücretsiz Dene",
     highlighted: false,
@@ -27,13 +28,14 @@ export const PRICING_PLANS = [
     usdEquiv: "~$135",
     target: "Aktif ihracatçılar, tedarik yöneticileri",
     features: [
+      "Detaylı rekabet analizi",
+      "Pazar giriş raporu (PDF)",
+      "Sektörel uyarılar & fırsatlar",
       "Sınırsız ülke raporu",
       "Sevkiyat penceresi optimizasyonu",
       "Döviz volatilite uyarıları",
-      "Tedarikçi ülke monitoring (10)",
-      "Ticaret hacmi verileri",
       "İhracat aksiyon kartları",
-      "API erişimi",
+      "Tedarikçi ülke monitoring (10)",
     ],
     cta: "Ücretsiz Dene",
     highlighted: true,
@@ -46,12 +48,13 @@ export const PRICING_PLANS = [
     target: "Lojistik firmalar, ticaret odaları",
     features: [
       "Her şey dahil",
+      "Sınırsız pazar raporu",
+      "Çoklu HS kodu analizi",
       "50 ülke eş zamanlı izleme",
       "White-label raporlar",
       "Slack/webhook uyarılar",
       "5 kullanıcı koltuğu",
       "Dedicated destek",
-      "İhracatçı birliği entegrasyonu",
     ],
     cta: "İletişime Geç",
     highlighted: false,
@@ -61,9 +64,9 @@ export const PRICING_PLANS = [
 export const PROBLEMS_SOLUTIONS = [
   {
     problem:
-      "Yeni pazara girmek istiyorsun ama risk analizi yaptıracak bütçen yok",
+      "Hangi ülkeye, hangi ürünle girmem gerektiğini bilmiyorum",
     solution:
-      "Anında ülke risk skoru, iş takvimi ve döviz trendi — ₺1.500/ay'dan başlayan fiyatlarla",
+      "Sektörüne özel pazar analizi: Hedef ülke ne kadar ithal ediyor, Türkiye'nin payı kaç, rakipler kim — tek ekranda",
   },
   {
     problem:
@@ -74,36 +77,43 @@ export const PROBLEMS_SOLUTIONS = [
   {
     problem: "Almanya dışında nereye açılacağını bilmiyorsun",
     solution:
-      "Ülke karşılaştırma: 2-5 ülkeyi yan yana koy, veriyle karar ver",
+      "Pazar uygunluk skoru ile ülkeleri sektörüne göre sırala, veriyle karar ver",
   },
 ] as const;
 
 export const HOW_IT_WORKS_STEPS = [
   {
     step: 1,
-    title: "Hedef Ülkeyi Seç",
-    description: "190+ ülke arasından ihracat hedefinizi belirleyin",
+    title: "Sektörünü Belirle",
+    description: "Firma profili oluştur: sektör, HS kodu ve hedef bölgeler",
   },
   {
     step: 2,
-    title: "Analizi İncele",
+    title: "Pazarları Analiz Et",
     description:
-      "Risk skoru, döviz trendi, iş takvimi, ticaret hacmi — tek ekranda",
+      "Sektörüne özel pazar büyüklüğü, rakip analizi ve uygunluk skoru — kişiselleştirilmiş veri",
   },
   {
     step: 3,
     title: "Aksiyona Geç",
     description:
-      "Sevkiyat penceresi, ödeme önerisi, zamanlama — karar ver, hareket et",
+      "Pazar giriş raporu, sevkiyat penceresi, ödeme önerisi — veriyle karar ver",
   },
 ] as const;
 
 export const FEATURES = [
   {
-    title: "Ülke Karşılaştırma",
+    title: "Sektörel Pazar Analizi",
     description:
-      "2-5 hedef ülkeyi risk, döviz, tatil takvimi ve ticaret hacmi üzerinden karşılaştırın. Veriyle karar verin.",
-    badge: "Karşılaştırma",
+      "Sektörünüze özel pazar büyüklüğü, Türkiye'nin pazar payı ve rakip ülke analizi. HS kodu bazında kişiselleştirilmiş veri.",
+    badge: "Pazar",
+    accent: "violet" as const,
+  },
+  {
+    title: "Rakip Analizi & Pazar Skoru",
+    description:
+      "Her ülke için 0-100 pazar uygunluk skoru, top 10 rakip ülke ve Türkiye'nin pozisyonu. Nereye girmeniz gerektiğini veriyle bilin.",
+    badge: "Rekabet",
     accent: "sky" as const,
   },
   {
@@ -125,8 +135,8 @@ export const FEATURES = [
 export const TRUST_SOURCES = [
   "World Bank",
   "UN Comtrade",
-  "Fixer.io",
-  "Calendarific",
+  "Frankfurter (ECB)",
+  "Nager.Date",
   "REST Countries",
 ] as const;
 

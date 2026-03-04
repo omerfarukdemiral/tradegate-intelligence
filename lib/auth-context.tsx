@@ -26,6 +26,15 @@ export interface UserProfile {
     | "past_due"
     | "cancelled"
     | null;
+  // Company profile
+  sector: string | null;
+  hsCode: string | null;
+  companySize: string | null;
+  exportExperience: string | null;
+  annualRevenue: string | null;
+  primaryProducts: string | null;
+  targetRegions: string | null;
+  profileCompleted: boolean;
 }
 
 interface AuthContextValue {

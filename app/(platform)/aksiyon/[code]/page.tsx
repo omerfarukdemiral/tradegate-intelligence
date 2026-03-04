@@ -92,6 +92,13 @@ interface ActionCardData {
     importFormatted: string;
     topSectors: { sectorName: string; share: number }[];
   } | null;
+  marketContext?: {
+    sectorLabel: string;
+    demandFormatted: string;
+    turkeySharePercent: number;
+    topCompetitor: string;
+    topCompetitorShare: number;
+  } | null;
 }
 
 export default function ActionCardPage() {
@@ -238,7 +245,7 @@ export default function ActionCardPage() {
     );
   }
 
-  const { country, payment, shipping, currency, customs, risk, summary } = data;
+  const { country, payment, shipping, currency, customs, risk, summary, marketContext } = data;
 
   const urgencyIcon = {
     Acil: <AlertTriangle className="size-4" />,
@@ -306,6 +313,48 @@ export default function ActionCardPage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Market Context — Sektörel Pazar Bilgisi */}
+      {marketContext && (
+        <Card className="border-tg-violet/20 bg-tg-violet/[0.04]">
+          <CardContent className="p-4">
+            <div className="flex items-start gap-3">
+              <TrendingUp className="mt-0.5 size-5 shrink-0 text-tg-violet" />
+              <div className="flex-1">
+                <p className="text-sm font-medium text-tg-cloud">
+                  {marketContext.sectorLabel} — Sektörel Pazar Analizi
+                </p>
+                <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div>
+                    <div className="text-[10px] text-tg-mist">Pazar Büyüklüğü</div>
+                    <div className="font-serif text-lg font-semibold text-tg-snow">
+                      {marketContext.demandFormatted}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-tg-mist">Türkiye Payı</div>
+                    <div className="font-serif text-lg font-semibold text-tg-emerald">
+                      %{marketContext.turkeySharePercent.toFixed(1)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-tg-mist">Ana Rakip</div>
+                    <div className="text-sm font-medium text-tg-cloud">
+                      {marketContext.topCompetitor}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-tg-mist">Rakip Payı</div>
+                    <div className="text-sm font-medium text-tg-amber">
+                      %{marketContext.topCompetitorShare.toFixed(1)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Grid — Risk + Payment */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

@@ -91,6 +91,14 @@ export async function POST(request: NextRequest) {
         plan: user.plan,
         trialEndsAt: user.trialEndsAt,
         onboardingDone: user.onboardingDone,
+        sector: null,
+        hsCode: null,
+        companySize: null,
+        exportExperience: null,
+        annualRevenue: null,
+        primaryProducts: null,
+        targetRegions: null,
+        profileCompleted: false,
       },
     });
   } catch {
