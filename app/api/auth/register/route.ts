@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { hashPassword, signToken, setAuthCookie } from "@/lib/auth";
+import { sendEmail } from "@/lib/email/resend";
+import { welcomeEmail } from "@/lib/email/templates";
 
 export async function POST(request: NextRequest) {
   try {
@@ -74,6 +76,10 @@ export async function POST(request: NextRequest) {
 
     const token = signToken({ userId: user.id, email: user.email });
     await setAuthCookie(token);
+
+    // Hoş geldin emaili gönder (arka planda, hata olursa yoksay)
+    const welcome = welcomeEmail(user.firstName);
+    sendEmail({ to: user.email, subject: welcome.subject, html: welcome.html }).catch(() => {});
 
     return NextResponse.json({
       user: {

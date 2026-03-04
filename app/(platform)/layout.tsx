@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Sidebar } from "@/components/platform/sidebar";
 import { Topbar } from "@/components/platform/topbar";
 import { OnboardingDialog } from "@/components/platform/onboarding-dialog";
+import { TrialBanner } from "@/components/platform/trial-banner";
 import { AuthProvider } from "@/lib/auth-context";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
@@ -37,7 +38,10 @@ export default function PlatformLayout({
       {/* Main content */}
       <div className={cn("flex flex-1 flex-col overflow-hidden")}>
         <Topbar onMobileMenuToggle={() => setMobileMenuOpen(true)} />
-        <main className="flex-1 overflow-y-auto p-4 lg:p-6">{children}</main>
+        <main className="flex-1 overflow-y-auto p-4 lg:p-6">
+          <TrialBanner />
+          {children}
+        </main>
       </div>
 
       {/* First-visit onboarding */}

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import jwt from "jsonwebtoken";
+import { jwtVerify, errors } from "jose";
 
 const PROTECTED_PATHS = [
   "/dashboard",
@@ -8,11 +8,17 @@ const PROTECTED_PATHS = [
   "/rapor",
   "/izleme",
   "/ayarlar",
+  "/aksiyon",
 ];
 
 const AUTH_PATHS = ["/login", "/register"];
 
-export function middleware(request: NextRequest) {
+function getJwtSecret() {
+  const secret = process.env.JWT_SECRET || "tradegate-dev-secret";
+  return new TextEncoder().encode(secret);
+}
+
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Proxy API requests to backend service (only in frontend container)
@@ -28,13 +34,10 @@ export function middleware(request: NextRequest) {
   let tokenExpired = false;
   if (token) {
     try {
-      jwt.verify(
-        token,
-        process.env.JWT_SECRET || "tradegate-dev-secret"
-      );
+      await jwtVerify(token, getJwtSecret());
       isAuthenticated = true;
     } catch (err) {
-      if (err instanceof jwt.TokenExpiredError) tokenExpired = true;
+      if (err instanceof errors.JWTExpired) tokenExpired = true;
     }
   }
 

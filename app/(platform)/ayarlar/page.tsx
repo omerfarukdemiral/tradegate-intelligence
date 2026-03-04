@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   User,
   CreditCard,
@@ -27,6 +28,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { useAuth, type UserProfile } from "@/lib/auth-context";
+import { PlanUpgradeDialog } from "@/components/platform/plan-upgrade-dialog";
 import { toast } from "sonner";
 
 const PLAN_LABELS: Record<string, string> = {
@@ -153,6 +155,71 @@ function SettingsForm({
     : 0;
 
   const currentPlan = profile.plan ?? "kesif";
+  const hasActiveSubscription = profile.subscriptionStatus === "active";
+
+  // Payment query param handling
+  const searchParams = useSearchParams();
+  useEffect(() => {
+    const payment = searchParams.get("payment");
+    if (payment === "success") {
+      toast.success("Ödeme başarılı! Planınız güncellendi.");
+      refreshProfile();
+    } else if (payment === "failed") {
+      toast.error("Ödeme başarısız. Lütfen tekrar deneyin.");
+    }
+  }, [searchParams, refreshProfile]);
+
+  // Subscription details
+  const [subDetails, setSubDetails] = useState<{
+    subscription: {
+      billingPeriod: string;
+      currentPeriodEnd: string;
+      cancelAtPeriodEnd: boolean;
+      amountInKurus: number;
+    } | null;
+  } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/user/subscription")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.subscription) setSubDetails(data.subscription);
+      })
+      .catch(() => {});
+  }, []);
+
+  const [cancelling, setCancelling] = useState(false);
+  const handleCancelSubscription = async () => {
+    if (!confirm("Aboneliğinizi iptal etmek istediğinize emin misiniz?"))
+      return;
+    setCancelling(true);
+    try {
+      const res = await fetch("/api/user/subscription/cancel", {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (res.ok) {
+        toast.success(data.message);
+        setSubDetails((prev) =>
+          prev?.subscription
+            ? {
+                ...prev,
+                subscription: {
+                  ...prev.subscription,
+                  cancelAtPeriodEnd: true,
+                },
+              }
+            : prev
+        );
+      } else {
+        toast.error(data.error ?? "Bir hata oluştu");
+      }
+    } catch {
+      toast.error("Bağlantı hatası");
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -241,22 +308,17 @@ function SettingsForm({
                   variant="outline"
                   className="border-0 bg-tg-sky/15 text-[10px] font-semibold text-tg-sky"
                 >
-                  Aktif
+                  {hasActiveSubscription ? "Aktif" : trialDaysLeft > 0 ? "Deneme" : "Pasif"}
                 </Badge>
               </div>
               <div className="mt-0.5 text-xs text-tg-mist">
                 {PLAN_PRICES[currentPlan]}
-                {trialDaysLeft > 0 &&
+                {!hasActiveSubscription &&
+                  trialDaysLeft > 0 &&
                   ` · Deneme süresi: ${trialDaysLeft} gün kaldı`}
               </div>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="border-white/10 text-tg-cloud"
-            >
-              Plan Yükselt
-            </Button>
+            <PlanUpgradeDialog />
           </div>
 
           <Separator className="my-4 bg-white/[0.06]" />
@@ -268,14 +330,70 @@ function SettingsForm({
                 {PLAN_LABELS[currentPlan]}
               </span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-tg-mist">Deneme bitiş</span>
-              <span className="text-tg-cloud">
-                {profile.trialEndsAt
-                  ? new Date(profile.trialEndsAt).toLocaleDateString("tr-TR")
-                  : "N/A"}
-              </span>
-            </div>
+            {hasActiveSubscription && subDetails?.subscription ? (
+              <>
+                <div className="flex justify-between">
+                  <span className="text-tg-mist">Dönem</span>
+                  <span className="text-tg-cloud">
+                    {subDetails.subscription.billingPeriod === "annual"
+                      ? "Yıllık"
+                      : "Aylık"}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-tg-mist">Sonraki ödeme</span>
+                  <span className="text-tg-cloud">
+                    {new Date(
+                      subDetails.subscription.currentPeriodEnd
+                    ).toLocaleDateString("tr-TR")}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-tg-mist">Tutar</span>
+                  <span className="text-tg-cloud">
+                    ₺
+                    {(
+                      subDetails.subscription.amountInKurus / 100
+                    ).toLocaleString("tr-TR")}
+                  </span>
+                </div>
+                {subDetails.subscription.cancelAtPeriodEnd ? (
+                  <div className="mt-2 rounded-lg bg-tg-amber/[0.06] border border-tg-amber/20 px-3 py-2 text-xs text-tg-amber">
+                    Aboneliğiniz{" "}
+                    {new Date(
+                      subDetails.subscription.currentPeriodEnd
+                    ).toLocaleDateString("tr-TR")}{" "}
+                    tarihinde sona erecek.
+                  </div>
+                ) : (
+                  <div className="mt-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="border-tg-rose/20 text-tg-rose hover:bg-tg-rose/10 text-xs"
+                      onClick={handleCancelSubscription}
+                      disabled={cancelling}
+                    >
+                      {cancelling && (
+                        <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                      )}
+                      Aboneliği İptal Et
+                    </Button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="flex justify-between">
+                <span className="text-tg-mist">Deneme bitiş</span>
+                <span className="text-tg-cloud">
+                  {profile.trialEndsAt
+                    ? new Date(profile.trialEndsAt).toLocaleDateString(
+                        "tr-TR"
+                      )
+                    : "N/A"}
+                </span>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>

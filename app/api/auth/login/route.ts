@@ -22,7 +22,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const valid = await verifyPassword(password, user.passwordHash);
+    // Google OAuth ile kayıtlı, şifresi yok
+    if (!user.passwordHash && user.oauthProvider === "google") {
+      return NextResponse.json(
+        { error: "Bu hesap Google ile kayıtlı. Lütfen Google ile giriş yapın." },
+        { status: 401 }
+      );
+    }
+
+    const valid = user.passwordHash ? await verifyPassword(password, user.passwordHash) : false;
     if (!valid) {
       return NextResponse.json(
         { error: "Geçersiz e-posta veya şifre" },

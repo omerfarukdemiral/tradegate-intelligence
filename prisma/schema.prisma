@@ -48,26 +48,51 @@ enum RuleType {
   trade
 }
 
+enum BillingPeriod {
+  monthly
+  annual
+}
+
+enum SubscriptionStatus {
+  trialing
+  active
+  past_due
+  cancelled
+}
+
+enum PaymentStatus {
+  pending
+  success
+  failed
+}
+
 // ─── Models ───
 
 model User {
   id             String    @id @default(uuid())
   email          String    @unique
-  passwordHash   String    @map("password_hash")
+  passwordHash   String?   @map("password_hash")
   firstName      String    @map("first_name")
   lastName       String    @map("last_name")
   company        String?
   plan           Plan      @default(kesif)
   trialEndsAt    DateTime? @map("trial_ends_at")
   onboardingDone Boolean   @default(false) @map("onboarding_done")
+  oauthProvider  String?   @map("oauth_provider")
+  oauthId        String?   @map("oauth_id")
+  avatarUrl      String?   @map("avatar_url")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  subscriptionStatus    SubscriptionStatus? @map("subscription_status")
 
   watchedCountries      WatchedCountry[]
   reports               Report[]
   alerts                Alert[]
   watchRules            WatchRule[]
   notificationPrefs     NotificationPreference?
+  subscription          Subscription?
+  payments              Payment[]
 
   @@map("users")
 }
@@ -149,4 +174,51 @@ model NotificationPreference {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("notification_preferences")
+}
+
+model Subscription {
+  id                 String             @id @default(uuid())
+  userId             String             @unique @map("user_id")
+  plan               Plan
+  billingPeriod      BillingPeriod      @map("billing_period")
+  status             SubscriptionStatus @default(trialing)
+  amountInKurus      Int                @map("amount_in_kurus")
+  currentPeriodStart DateTime           @map("current_period_start")
+  currentPeriodEnd   DateTime           @map("current_period_end")
+  cancelledAt        DateTime?          @map("cancelled_at")
+  cancelAtPeriodEnd  Boolean            @default(false) @map("cancel_at_period_end")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@index([userId])
+  @@map("subscriptions")
+}
+
+model Payment {
+  id             String        @id @default(uuid())
+  userId         String        @map("user_id")
+  subscriptionId String?       @map("subscription_id")
+  merchantOid    String        @unique @map("merchant_oid")
+  amountInKurus  Int           @map("amount_in_kurus")
+  currency       String        @default("TL")
+  status         PaymentStatus @default(pending)
+  plan           Plan
+  billingPeriod  BillingPeriod @map("billing_period")
+  paytrToken     String?       @map("paytr_token")
+  testMode       Boolean       @default(false) @map("test_mode")
+  paidAt         DateTime?     @map("paid_at")
+  failedAt       DateTime?     @map("failed_at")
+  callbackRaw    String?       @map("callback_raw")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([merchantOid])
+  @@map("payments")
 }

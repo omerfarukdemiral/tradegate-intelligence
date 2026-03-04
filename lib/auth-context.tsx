@@ -20,6 +20,12 @@ export interface UserProfile {
   plan: "kesif" | "operasyon" | "kurumsal";
   trialEndsAt: string | null;
   onboardingDone: boolean;
+  subscriptionStatus:
+    | "trialing"
+    | "active"
+    | "past_due"
+    | "cancelled"
+    | null;
 }
 
 interface AuthContextValue {

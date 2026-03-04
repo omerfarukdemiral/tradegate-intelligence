@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(source ~/.nvm/nvm.sh)",
+      "Bash(nvm ls)",
+      "Bash(nvm use 18)",
+      "Bash(npx prisma generate)",
+      "Bash(nvm install 20)",
+      "Bash(nvm use 20)",
+      "Bash(docker compose down)",
+      "Bash(export PATH=\"/usr/local/bin:/opt/homebrew/bin:$PATH\")",
+      "Bash(export PATH=\"$HOME/.docker/bin:$PATH\")",
+      "Bash(docker compose up -d --build)"
+    ]
+  }
+}

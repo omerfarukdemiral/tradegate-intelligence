@@ -39,8 +39,11 @@ export async function PUT(request: NextRequest) {
     select: { passwordHash: true },
   });
 
-  if (!user) {
-    return NextResponse.json({ error: "Kullanıcı bulunamadı" }, { status: 404 });
+  if (!user || !user.passwordHash) {
+    return NextResponse.json(
+      { error: user ? "Bu hesap Google ile kayıtlı, şifre değiştirilemez" : "Kullanıcı bulunamadı" },
+      { status: user ? 400 : 404 }
+    );
   }
 
   const valid = await verifyPassword(currentPassword, user.passwordHash);

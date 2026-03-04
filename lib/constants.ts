@@ -1,7 +1,8 @@
 export const NAV_LINKS = [
-  { label: "Özellikler", href: "#ozellikler" },
-  { label: "Nasıl Çalışır", href: "#nasil-calisir" },
-  { label: "Fiyatlandırma", href: "#fiyatlandirma" },
+  { label: "Özellikler", href: "/ozellikler" },
+  { label: "Nasıl Çalışır", href: "/#nasil-calisir" },
+  { label: "Fiyatlandırma", href: "/#fiyatlandirma" },
+  { label: "İletişim", href: "/iletisim" },
 ] as const;
 
 export const PRICING_PLANS = [
@@ -129,15 +130,26 @@ export const TRUST_SOURCES = [
   "REST Countries",
 ] as const;
 
+export const PLAN_KEYS = {
+  "Keşif": "kesif",
+  "Operasyon": "operasyon",
+  "Kurumsal": "kurumsal",
+} as const;
+
+export const BILLING_PERIOD_LABELS = {
+  monthly: "Aylık",
+  annual: "Yıllık",
+} as const;
+
 export const FOOTER_LINKS = {
   product: [
-    { label: "Özellikler", href: "#ozellikler" },
-    { label: "Fiyatlandırma", href: "#fiyatlandirma" },
-    { label: "Nasıl Çalışır", href: "#nasil-calisir" },
+    { label: "Özellikler", href: "/ozellikler" },
+    { label: "Fiyatlandırma", href: "/#fiyatlandirma" },
+    { label: "Nasıl Çalışır", href: "/#nasil-calisir" },
   ],
   company: [
     { label: "Hakkımızda", href: "#" },
-    { label: "İletişim", href: "#" },
+    { label: "İletişim", href: "/iletisim" },
     { label: "Blog", href: "#" },
   ],
   legal: [
