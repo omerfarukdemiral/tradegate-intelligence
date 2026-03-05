@@ -25,6 +25,14 @@ export interface PaymentRecommendation {
   color: string;
 }
 
+export interface TransitRouteInfo {
+  mode: string;
+  days: number;
+  reason: string;
+  costLevel: string;
+  portOrBorder?: string;
+}
+
 export interface ShippingRecommendation {
   bestDay: string | null;
   bestDayLabel: string;
@@ -33,6 +41,8 @@ export interface ShippingRecommendation {
   estimatedTransitDays: number;
   transportMode: string;
   transportReason: string;
+  primaryRoute: TransitRouteInfo;
+  alternativeRoutes: TransitRouteInfo[];
 }
 
 export interface CurrencyStrategy {
@@ -52,6 +62,10 @@ export interface CustomsEstimate {
   requiredDocs: string[];
   estimatedClearanceDays: number;
   tips: string[];
+  tariffSource?: string;       // Veri kaynağı (WITS, TARIC, Tahmin)
+  mfnRate?: number | null;     // MFN oranı
+  effectiveRate?: number;       // Fiili uygulanan oran
+  isCustomsUnion?: boolean;     // AB GB kapsamında mı
 }
 
 export interface RiskAssessment {
@@ -187,24 +201,7 @@ export function generatePaymentRecommendations(
 
 // ─── Shipping Logic ───
 
-// Ülkelere göre tahmini transit süreleri (Türkiye'den)
-const TRANSIT_ESTIMATES: Record<string, { days: number; mode: string; reason: string }> = {
-  DE: { days: 5, mode: "Karayolu / Demiryolu", reason: "Avrupa karayolu ağı ile doğrudan bağlantı" },
-  GB: { days: 7, mode: "Deniz + Karayolu", reason: "Kanal geçişi gerekli, ro-ro tercih edilir" },
-  IQ: { days: 3, mode: "Karayolu", reason: "Habur sınır kapısı üzerinden kısa mesafe" },
-  IT: { days: 4, mode: "Karayolu / Denizyolu", reason: "Mersin-Trieste hattı veya karayolu" },
-  US: { days: 18, mode: "Denizyolu", reason: "Transatlantik konteyner hattı" },
-  FR: { days: 5, mode: "Karayolu / Denizyolu", reason: "Avrupa kara hattı veya Akdeniz rotası" },
-  AE: { days: 8, mode: "Denizyolu", reason: "Mersin-Cebel Ali konteyner hattı" },
-  SA: { days: 10, mode: "Denizyolu", reason: "Cidde/Dammam limanlarına konteyner" },
-  ES: { days: 6, mode: "Karayolu / Denizyolu", reason: "Akdeniz rotası veya karayolu" },
-  NL: { days: 6, mode: "Karayolu / Denizyolu", reason: "Rotterdam limanı — Avrupa'nın hub'ı" },
-  CN: { days: 25, mode: "Denizyolu", reason: "Uzak Doğu konteyner hattı" },
-  RU: { days: 10, mode: "Karayolu / Denizyolu", reason: "Novorossiysk limanı veya karayolu" },
-  EG: { days: 5, mode: "Denizyolu", reason: "İskenderiye limanına kısa deniz rotası" },
-};
-
-const DEFAULT_TRANSIT = { days: 12, mode: "Denizyolu", reason: "Standart konteyner hattı" };
+import { getTransitRoutes, getRecommendedRoute } from "@/lib/data/transit-routes";
 
 export function generateShippingRecommendation(
   countryCode: string,
@@ -212,7 +209,17 @@ export function generateShippingRecommendation(
   holidays: PublicHoliday[],
   _businessDays: number
 ): ShippingRecommendation {
-  const transit = TRANSIT_ESTIMATES[countryCode] ?? DEFAULT_TRANSIT;
+  const allRoutes = getTransitRoutes(countryCode);
+  const recommended = getRecommendedRoute(countryCode);
+  const alternatives = allRoutes
+    .filter((r) => r !== recommended)
+    .map((r) => ({
+      mode: r.mode,
+      days: r.days,
+      reason: r.reason,
+      costLevel: r.costLevel,
+      portOrBorder: r.portOrBorder,
+    }));
 
   // Tatil tarihlerini avoidDates olarak işaretle (30 gün içindeki)
   const now = new Date();
@@ -253,9 +260,17 @@ export function generateShippingRecommendation(
     bestDayLabel,
     reason,
     avoidDates,
-    estimatedTransitDays: transit.days,
-    transportMode: transit.mode,
-    transportReason: transit.reason,
+    estimatedTransitDays: recommended.days,
+    transportMode: recommended.mode,
+    transportReason: recommended.reason,
+    primaryRoute: {
+      mode: recommended.mode,
+      days: recommended.days,
+      reason: recommended.reason,
+      costLevel: recommended.costLevel,
+      portOrBorder: recommended.portOrBorder,
+    },
+    alternativeRoutes: alternatives,
   };
 }
 
@@ -309,23 +324,10 @@ export function generateCurrencyStrategy(
 
 // ─── Customs Estimate ───
 
-// Bölgeye göre gümrük bilgileri
-const TRADE_AGREEMENTS: Record<string, string> = {
-  DE: "Türkiye-AB Gümrük Birliği (sanayi ürünleri %0)",
-  FR: "Türkiye-AB Gümrük Birliği (sanayi ürünleri %0)",
-  IT: "Türkiye-AB Gümrük Birliği (sanayi ürünleri %0)",
-  ES: "Türkiye-AB Gümrük Birliği (sanayi ürünleri %0)",
-  NL: "Türkiye-AB Gümrük Birliği (sanayi ürünleri %0)",
-  GB: "Türkiye-Birleşik Krallık STA (2021)",
-  EG: "Türkiye-Mısır STA",
-  SA: "OIC/D-8 Tercihli Ticaret",
-  AE: "BAE-Türkiye CEPA (2024)",
-  KR: "Türkiye-Güney Kore STA",
-  MY: "Türkiye-Malezya STA",
-  SG: "Türkiye-Singapur STA",
-};
+import type { TariffSummary } from "@/lib/api/wits-tariff";
 
-const REGION_TARIFFS: Record<string, string> = {
+// Fallback bölgesel tarife tahminleri (WITS verisi bulunamazsa)
+const REGION_TARIFFS_FALLBACK: Record<string, string> = {
   Europe: "%0-5 (Gümrük Birliği kapsamı)",
   Asia: "%5-15 (ülkeye göre değişir)",
   Africa: "%5-20 (ülkeye göre değişir)",
@@ -333,57 +335,58 @@ const REGION_TARIFFS: Record<string, string> = {
   Oceania: "%5-10",
 };
 
-const COMMON_DOCS = [
-  "Ticari Fatura (Commercial Invoice)",
-  "Çeki Listesi (Packing List)",
-  "Konşimento / CMR (Bill of Lading / Waybill)",
-  "Menşe Şahadetnamesi (Certificate of Origin)",
-  "A.TR Dolaşım Belgesi (AB ülkeleri için)",
-];
-
+/**
+ * Gümrük tahmini oluştur
+ * tariffData varsa WITS gerçek verisini kullan, yoksa bölgesel tahmine düş
+ */
 export function generateCustomsEstimate(
   countryCode: string,
-  region: string
+  region: string,
+  tariffData?: TariffSummary | null
 ): CustomsEstimate {
-  const tradeAgreement = TRADE_AGREEMENTS[countryCode] ?? null;
-  const avgTariffRate = REGION_TARIFFS[region] ?? "%5-15";
-
-  const requiredDocs = [...COMMON_DOCS];
-  if (!tradeAgreement?.includes("AB")) {
-    // AB dışı ülkeler için A.TR yerine EUR.1
-    requiredDocs[requiredDocs.length - 1] =
-      "EUR.1 Dolaşım Belgesi (STA varsa)";
-  }
-
   // Tahmini gümrükleme süresi
   let estimatedClearanceDays = 3;
   if (region === "Africa" || region === "Americas") estimatedClearanceDays = 5;
   if (countryCode === "IQ" || countryCode === "IR") estimatedClearanceDays = 7;
 
-  const tips: string[] = [];
-  if (tradeAgreement) {
-    tips.push(
-      `${tradeAgreement} — tercihli tarife uygulanabilir.`
-    );
+  // WITS gerçek tarife verisi varsa, onu kullan
+  if (tariffData) {
+    return {
+      avgTariffRate: tariffData.effectiveRateLabel,
+      tradeAgreement: tariffData.tradeAgreement,
+      requiredDocs: tariffData.requiredDocs,
+      estimatedClearanceDays,
+      tips: tariffData.tips,
+      tariffSource: tariffData.source,
+      mfnRate: tariffData.mfnRate,
+      effectiveRate: tariffData.effectiveRate,
+      isCustomsUnion: tariffData.isCustomsUnion,
+    };
   }
-  if (region === "Europe") {
-    tips.push(
-      "AB Gümrük Birliği kapsamında sanayi ürünlerinde sıfır gümrük vergisi."
-    );
-  }
-  tips.push(
-    "Sevkiyattan önce GTİP kodunu doğrulayın — yanlış kod ceza riskine yol açar."
-  );
-  tips.push(
-    "Menşe şahadetnamesi orijinal nüsha gereklidir, fotokopi kabul edilmez."
-  );
+
+  // Fallback: bölgesel tahmin
+  const avgTariffRate = REGION_TARIFFS_FALLBACK[region] ?? "%5-15";
+  const tips = [
+    "Sevkiyattan önce GTİP kodunu doğrulayın — yanlış kod ceza riskine yol açar.",
+    "Menşe şahadetnamesi orijinal nüsha gereklidir, fotokopi kabul edilmez.",
+  ];
+  const requiredDocs = [
+    "Ticari Fatura (Commercial Invoice)",
+    "Çeki Listesi (Packing List)",
+    "Konşimento / CMR (Bill of Lading / Waybill)",
+    "Menşe Şahadetnamesi (Certificate of Origin)",
+    region === "Europe"
+      ? "A.TR Dolaşım Belgesi (AB ülkeleri için)"
+      : "EUR.1 Dolaşım Belgesi (STA varsa)",
+  ];
 
   return {
     avgTariffRate,
-    tradeAgreement,
+    tradeAgreement: null,
     requiredDocs,
     estimatedClearanceDays,
     tips,
+    tariffSource: "Bölgesel tahmin (kesin oran için sektör profili gerekli)",
   };
 }
 

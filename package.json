@@ -13,7 +13,9 @@
     "db:seed": "npx tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "docker:up": "docker compose up -d",
-    "docker:down": "docker compose down"
+    "docker:down": "docker compose down",
+    "dev:db": "docker compose -f docker-compose.dev.yml up -d",
+    "dev:full": "docker compose -f docker-compose.dev.yml up -d && next dev --port 3001"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.4.2",

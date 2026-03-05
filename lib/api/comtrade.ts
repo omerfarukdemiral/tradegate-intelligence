@@ -1,12 +1,15 @@
 /**
- * UN Comtrade API v1 (Public Preview) — Ticaret verileri
+ * UN Comtrade API — Ticaret verileri
  * https://comtradeapi.un.org/
  *
- * Public endpoint (auth key olmadan): günlük 500 istek limiti
- * Yanıt formatı: JSON, en son yıl verileri
+ * Public Preview endpoint: API key gerekmez, max 500 kayıt/istek
+ * Subscription key varsa (COMTRADE_API_KEY): 500 istek/gün, 100K kayıt/istek
  */
 
-const BASE_URL = "https://comtradeapi.un.org/data/v1/get/C/A";
+const COMTRADE_KEY = process.env.COMTRADE_API_KEY;
+const BASE_URL = COMTRADE_KEY
+  ? "https://comtradeapi.un.org/data/v1/get/C/A/HS"
+  : "https://comtradeapi.un.org/public/v1/preview/C/A/HS";
 
 // Türkiye reporter kodu (UN M49)
 const TURKEY_CODE = "792";
@@ -109,7 +112,8 @@ export async function getTradeData(
   try {
     // Toplam ticaret verisini al (TOTAL - tüm ürünler)
     const currentYear = new Date().getFullYear();
-    const url = `${BASE_URL}?reporterCode=${TURKEY_CODE}&partnerCode=${m49}&period=${currentYear - 1},${currentYear - 2}&flowCode=X,M&cmdCode=TOTAL&partner2Code=0&motCode=0`;
+    const authParam = COMTRADE_KEY ? `&subscription-key=${COMTRADE_KEY}` : "";
+    const url = `${BASE_URL}?reporterCode=${TURKEY_CODE}&partnerCode=${m49}&period=${currentYear - 1},${currentYear - 2}&flowCode=X,M&cmdCode=TOTAL&includeDesc=TRUE${authParam}`;
 
     const res = await fetch(url, {
       next: { revalidate: 86400 * 7 }, // 1 hafta cache
@@ -150,7 +154,7 @@ export async function getTradeData(
     const tradeBalance = exportValue - importValue;
 
     // Sektörel veriyi de al
-    const sectorUrl = `${BASE_URL}?reporterCode=${TURKEY_CODE}&partnerCode=${m49}&period=${year}&flowCode=X&cmdCode=AG2&partner2Code=0&motCode=0`;
+    const sectorUrl = `${BASE_URL}?reporterCode=${TURKEY_CODE}&partnerCode=${m49}&period=${year}&flowCode=X&cmdCode=AG2&includeDesc=TRUE${authParam}`;
 
     let topExportSectors: SectorTrade[] = [];
     try {

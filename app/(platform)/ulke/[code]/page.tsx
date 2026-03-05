@@ -285,7 +285,7 @@ export default async function CountryProfilePage({ params }: PageProps) {
                 {topExportSectors.length > 0
                   ? topExportSectors.map((sector, i) => (
                       <div
-                        key={sector.hsCode || i}
+                        key={`${sector.hsCode}-${i}`}
                         className="flex items-center gap-3 rounded-lg border border-white/[0.04] bg-white/[0.015] px-4 py-2.5"
                       >
                         <span className="flex size-7 items-center justify-center rounded-full bg-tg-sky/10 text-xs font-bold text-tg-sky">

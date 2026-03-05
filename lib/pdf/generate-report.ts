@@ -207,8 +207,13 @@ export function generateCountryReport(data: ReportData): void {
     { align: "right" }
   );
 
-  // İndir
-  doc.save(`tradegate-${data.countryCode.toLowerCase()}-rapor.pdf`);
+  // İndir — ülke adıyla dosya ismi
+  const slug = data.countryName
+    .toLowerCase()
+    .replace(/ş/g, "s").replace(/ç/g, "c").replace(/ğ/g, "g")
+    .replace(/ı/g, "i").replace(/ö/g, "o").replace(/ü/g, "u")
+    .replace(/[^a-z0-9]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+  doc.save(`tradegate-${slug}-ulke-raporu.pdf`);
 }
 
 /**
@@ -490,39 +495,55 @@ export function generateMarketEntryReport(data: MarketEntryReportData): void {
   doc.text("Pazar Uygunluk Skoru Detayi", 14, y);
   y += 6;
 
-  const breakdownLabels: Record<string, string> = {
-    marketSize: "Pazar Buyuklugu",
-    growth: "Buyume Trendi",
-    competition: "Rekabet Yogunlugu",
-    risk: "Risk",
-    logistics: "Lojistik",
-    tradeEase: "Ticaret Kolayligi",
-    currencyStability: "Doviz Stabilitesi",
+  const breakdownMeta: Record<string, { label: string; weight: string }> = {
+    marketSize: { label: "Pazar Buyuklugu", weight: "%25" },
+    growth: { label: "Buyume Trendi", weight: "%15" },
+    competition: { label: "Rekabet Yogunlugu", weight: "%15" },
+    risk: { label: "Risk", weight: "%20" },
+    logistics: { label: "Lojistik", weight: "%10" },
+    tradeEase: { label: "Ticaret Kolayligi", weight: "%10" },
+    currencyStability: { label: "Doviz Stabilitesi", weight: "%5" },
   };
-  const breakdownWeights: Record<string, string> = {
-    marketSize: "%25",
-    growth: "%15",
-    competition: "%15",
-    risk: "%20",
-    logistics: "%10",
-    tradeEase: "%10",
-    currencyStability: "%5",
+
+  const verdictMap: Record<string, [string, string, string, string, string]> = {
+    marketSize: ["Cok kucuk pazar", "Kucuk pazar, sinirli talep", "Orta olcekli pazar", "Buyuk pazar, iyi firsatlar", "Dev pazar, yuksek talep"],
+    growth: ["Daralan pazar", "Duragan pazar", "Yavas buyume", "Istikrarli buyume", "Hizla buyuyen pazar"],
+    competition: ["Cok yogun, giris zor", "Yogun rekabet", "Orta duzey rekabet", "Daginik rekabet, firsat var", "Dusuk rekabet, pazar acik"],
+    risk: ["Yuksek risk, dikkatli olun", "Riskli ortam", "Orta duzey risk", "Guvenli, kabul edilebilir", "Cok guvenli ortam"],
+    logistics: ["Yetersiz altyapi", "Zayif lojistik", "Yeterli altyapi", "Iyi lojistik agi", "Mukemmel altyapi"],
+    tradeEase: ["Yuksek bariyerler", "Zorlu giris kosullari", "Orta seviye engeller", "Kolay erisim", "Cok kolay, anlasmalı"],
+    currencyStability: ["Cok volatil, dikkat", "Yuksek dalgalanma", "Orta dalgalanma", "Stabil, dusuk risk", "Cok stabil kur"],
   };
+
+  function getVerdict(key: string, score: number): string {
+    const levels = verdictMap[key];
+    if (!levels) return "";
+    if (score >= 80) return levels[4];
+    if (score >= 60) return levels[3];
+    if (score >= 40) return levels[2];
+    if (score >= 20) return levels[1];
+    return levels[0];
+  }
 
   autoTable(doc, {
     startY: y,
-    head: [["Bilesen", "Agirlik", "Skor", "Katki"]],
-    body: Object.entries(data.fitScore.breakdown).map(([key, val]) => [
-      breakdownLabels[key] || key,
-      breakdownWeights[key] || "",
-      `${val}/100`,
-      (val * parseFloat((breakdownWeights[key] || "0").replace("%", "")) / 100).toFixed(1),
-    ]),
+    head: [["Bilesen", "Agirlik", "Skor", "Katki", "Degerlendirme"]],
+    body: Object.entries(data.fitScore.breakdown).map(([key, val]) => {
+      const meta = breakdownMeta[key];
+      const weightNum = parseFloat((meta?.weight || "0").replace("%", ""));
+      return [
+        meta?.label || key,
+        meta?.weight || "",
+        `${val}/100`,
+        (val * weightNum / 100).toFixed(1),
+        getVerdict(key, val),
+      ];
+    }),
     theme: "grid",
     headStyles: { fillColor: [139, 92, 246], textColor: [248, 250, 252] },
     styles: { fontSize: 9, cellPadding: 4 },
     margin: { left: 14 },
-    foot: [["TOPLAM", "", `${data.fitScore.total}/100`, data.fitScore.label]],
+    foot: [["TOPLAM", "", `${data.fitScore.total}/100`, data.fitScore.label, ""]],
     footStyles: { fillColor: [10, 15, 28], textColor: [248, 250, 252], fontStyle: "bold" },
   });
 
@@ -613,7 +634,12 @@ export function generateMarketEntryReport(data: MarketEntryReportData): void {
     pageHeight - 16
   );
 
-  doc.save(`tradegate-${data.countryCode.toLowerCase()}-pazar-giris-raporu.pdf`);
+  const slug = data.countryName
+    .toLowerCase()
+    .replace(/ş/g, "s").replace(/ç/g, "c").replace(/ğ/g, "g")
+    .replace(/ı/g, "i").replace(/ö/g, "o").replace(/ü/g, "u")
+    .replace(/[^a-z0-9]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+  doc.save(`tradegate-${slug}-pazar-giris-raporu.pdf`);
 }
 
 /**
@@ -683,5 +709,6 @@ export function generateComparisonReport(
     pageHeight - 10
   );
 
-  doc.save("tradegate-karsilastirma-raporu.pdf");
+  const names = countries.map((c) => c.code.toLowerCase()).join("-vs-");
+  doc.save(`tradegate-${names}-karsilastirma.pdf`);
 }

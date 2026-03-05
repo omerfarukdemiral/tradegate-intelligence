@@ -6,6 +6,7 @@ import { getTradeData } from "@/lib/api/comtrade";
 import { getWeatherForecast } from "@/lib/api/open-meteo";
 import { getCurrencyTrend, getCurrencyChange } from "@/lib/api/frankfurter";
 import { getMarketAnalysis } from "@/lib/api/market-analysis";
+import { getTariffRate } from "@/lib/api/wits-tariff";
 import { cached, TTL } from "@/lib/cache";
 import { getAuthToken, verifyToken } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -19,6 +20,12 @@ import {
   generateSummary,
   type ActionCardData,
 } from "@/lib/action-engine";
+import {
+  getPersonalizedTone,
+  getShippingAdvice,
+  getPaymentAdvice,
+  type PersonalizationProfile,
+} from "@/lib/personalization";
 
 export async function GET(
   _request: NextRequest,
@@ -27,9 +34,10 @@ export async function GET(
   const { code } = await params;
   const upper = code.toUpperCase();
 
-  // Kullanıcı sektör bilgisini al (opsiyonel — auth olmasa da çalışır)
+  // Kullanıcı profil bilgisini al (opsiyonel — auth olmasa da çalışır)
   let userHsCode: string | null = null;
   let userSector: string | null = null;
+  let userProfile: PersonalizationProfile | null = null;
   try {
     const token = await getAuthToken();
     if (token) {
@@ -37,13 +45,31 @@ export async function GET(
       if (payload) {
         const user = await prisma.user.findUnique({
           where: { id: payload.userId },
-          select: { hsCode: true, sector: true },
+          select: {
+            hsCode: true,
+            sector: true,
+            companySize: true,
+            exportExperience: true,
+            annualRevenue: true,
+            profileCompleted: true,
+          },
         });
         userHsCode = user?.hsCode ?? null;
         userSector = user?.sector ?? null;
+        if (user) {
+          userProfile = {
+            companySize: user.companySize,
+            exportExperience: user.exportExperience,
+            annualRevenue: user.annualRevenue,
+            sector: userSector,
+            hsCode: userHsCode,
+            targetRegions: [],
+            profileCompleted: user.profileCompleted,
+          };
+        }
       }
     }
-  } catch { /* continue without sector */ }
+  } catch { /* continue without profile */ }
 
   try {
     const data = await cached<ActionCardData | null>(
@@ -92,7 +118,15 @@ export async function GET(
           change7d?.change ?? null,
           change30d?.change ?? null
         );
-        const customs = generateCustomsEstimate(upper, country.region);
+        // Gerçek tarife verisi çek (HS kodu varsa)
+        let tariffData = null;
+        if (userHsCode) {
+          try {
+            tariffData = await getTariffRate(upper, userHsCode);
+          } catch { /* fallback to regional estimate */ }
+        }
+
+        const customs = generateCustomsEstimate(upper, country.region, tariffData);
         const risk = generateRiskAssessment(economic);
 
         // Sektörel pazar verisi (varsa)
@@ -138,6 +172,19 @@ export async function GET(
           transitDays: shipping.estimatedTransitDays,
         }) + sectorSuffix;
 
+        // Kişiselleştirilmiş öneriler
+        let personalizedAdvice: { shipping?: string; payment?: string } | null = null;
+        if (userProfile) {
+          const tone = getPersonalizedTone(userProfile);
+          const shippingAdv = getShippingAdvice(tone);
+          const paymentAdv = getPaymentAdvice(tone, economic.riskLevel);
+          if (shippingAdv || paymentAdv) {
+            personalizedAdvice = {};
+            if (shippingAdv) personalizedAdvice.shipping = shippingAdv;
+            if (paymentAdv) personalizedAdvice.payment = paymentAdv;
+          }
+        }
+
         return {
           country: {
             code: upper,
@@ -155,6 +202,7 @@ export async function GET(
           risk,
           summary,
           marketContext,
+          personalizedAdvice,
           // Extra for client
           tradeData: tradeData
             ? {
@@ -163,7 +211,7 @@ export async function GET(
                 topSectors: tradeData.topExportSectors.slice(0, 3),
               }
             : null,
-        } as ActionCardData & { tradeData: unknown; marketContext: unknown };
+        } as ActionCardData & { tradeData: unknown; marketContext: unknown; personalizedAdvice: unknown };
       }
     );
 

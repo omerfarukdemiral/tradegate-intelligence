@@ -7,8 +7,18 @@
 
 import { cached, TTL } from "@/lib/cache";
 
-const BASE_URL = "https://comtradeapi.un.org/data/v1/get/C/A";
+const COMTRADE_KEY = process.env.COMTRADE_API_KEY;
+const BASE_URL = COMTRADE_KEY
+  ? "https://comtradeapi.un.org/data/v1/get/C/A/HS"
+  : "https://comtradeapi.un.org/public/v1/preview/C/A/HS";
 const TURKEY_CODE = "792";
+
+// Top global exporters by M49 (covers ~85% of world trade)
+const TOP_EXPORTER_M49 = [
+  "156", "276", "380", "356", "842", "250", "704", "528", "724", "056",
+  "410", "392", "764", "050", "616", "826", "360", "458", "484", "076",
+  "643", "818", "784", "682", "368", "792", "710", "504", "400",
+];
 
 // ISO Alpha-2 → UN M49 mapping
 const COUNTRY_M49: Record<string, string> = {
@@ -117,8 +127,9 @@ async function fetchMarketDemand(
   const currentYear = new Date().getFullYear();
   const periods = `${currentYear - 1},${currentYear - 2}`;
 
-  // Hedef ülkenin bu HS kodunda toplam ithalatı
-  const url = `${BASE_URL}?reporterCode=${m49}&partnerCode=0&period=${periods}&flowCode=M&cmdCode=${hsCode}&partner2Code=0&motCode=0`;
+  const authParam = COMTRADE_KEY ? `&subscription-key=${COMTRADE_KEY}` : "";
+  // Hedef ülkenin bu HS kodunda toplam ithalatı (partnerCode=0 = World)
+  const url = `${BASE_URL}?reporterCode=${m49}&partnerCode=0&period=${periods}&flowCode=M&cmdCode=${hsCode}&includeDesc=TRUE${authParam}`;
 
   try {
     const res = await fetch(url, {
@@ -167,7 +178,8 @@ async function fetchTurkeyExport(
   const currentYear = new Date().getFullYear();
   const periods = `${currentYear - 1},${currentYear - 2}`;
 
-  const url = `${BASE_URL}?reporterCode=${TURKEY_CODE}&partnerCode=${m49}&period=${periods}&flowCode=X&cmdCode=${hsCode}&partner2Code=0&motCode=0`;
+  const authParam = COMTRADE_KEY ? `&subscription-key=${COMTRADE_KEY}` : "";
+  const url = `${BASE_URL}?reporterCode=${TURKEY_CODE}&partnerCode=${m49}&period=${periods}&flowCode=X&cmdCode=${hsCode}&includeDesc=TRUE${authParam}`;
 
   try {
     const res = await fetch(url, {
@@ -199,7 +211,10 @@ async function fetchTurkeyExport(
 
 /**
  * Hedef ülkeye bu HS kodunu en çok ihraç eden ülkeleri al
- * (reporter = hedef ülke, flow = import, tüm partner'lar)
+ * (reporter = hedef ülke, flow = import)
+ *
+ * Subscription key varsa: partnerCode=all ile tek sorgu
+ * Yoksa: Top global exporters'ı virgülle sorgu
  */
 async function fetchCompetitors(
   countryCode: string,
@@ -209,8 +224,15 @@ async function fetchCompetitors(
   if (!m49) return [];
 
   const currentYear = new Date().getFullYear();
+  const authParam = COMTRADE_KEY ? `&subscription-key=${COMTRADE_KEY}` : "";
 
-  const url = `${BASE_URL}?reporterCode=${m49}&partnerCode=all&period=${currentYear - 1}&flowCode=M&cmdCode=${hsCode}&partner2Code=0&motCode=0`;
+  // Subscription key varsa tüm partnerleri tek sorguda al
+  // Yoksa bilinen top exporters'ı virgülle sorgula
+  const partnerParam = COMTRADE_KEY
+    ? "all"
+    : TOP_EXPORTER_M49.filter((c) => c !== m49).join(",");
+
+  const url = `${BASE_URL}?reporterCode=${m49}&partnerCode=${partnerParam}&period=${currentYear - 1},${currentYear - 2}&flowCode=M&cmdCode=${hsCode}&includeDesc=TRUE${authParam}`;
 
   try {
     const res = await fetch(url, {
@@ -224,9 +246,16 @@ async function fetchCompetitors(
     const data = json.data;
     if (!data || !Array.isArray(data)) return [];
 
-    // Partner bazında grupla (World ve bilinmeyenleri çıkar)
+    // En son yılı bul
+    let maxYear = 0;
+    for (const row of data) {
+      if (row.period > maxYear) maxYear = row.period;
+    }
+
+    // Partner bazında grupla (World ve bilinmeyenleri çıkar, sadece en son yıl)
     const partnerMap = new Map<string, number>();
     for (const row of data) {
+      if (row.period !== maxYear) continue;
       const pc = String(row.partnerCode);
       if (pc === "0" || pc === "899" || pc === "896") continue; // World, Areas NES
       const existing = partnerMap.get(pc) || 0;
@@ -279,7 +308,8 @@ async function fetchMarketTrend(
   const years = Array.from({ length: 5 }, (_, i) => currentYear - 5 + i);
   const periodStr = years.join(",");
 
-  const url = `${BASE_URL}?reporterCode=${m49}&partnerCode=0&period=${periodStr}&flowCode=M&cmdCode=${hsCode}&partner2Code=0&motCode=0`;
+  const authParam = COMTRADE_KEY ? `&subscription-key=${COMTRADE_KEY}` : "";
+  const url = `${BASE_URL}?reporterCode=${m49}&partnerCode=0&period=${periodStr}&flowCode=M&cmdCode=${hsCode}&includeDesc=TRUE${authParam}`;
 
   try {
     const res = await fetch(url, {

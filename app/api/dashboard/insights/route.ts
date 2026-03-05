@@ -4,9 +4,11 @@ import { prisma } from "@/lib/db";
 import { getCurrencyChange } from "@/lib/api/frankfurter";
 import { getUpcomingHolidays } from "@/lib/api/nager-date";
 import { getCountryEconomicData } from "@/lib/api/world-bank";
+import { getMarketAnalysis } from "@/lib/api/market-analysis";
+import { getPersonalizedTone, getShippingAdvice, getPaymentAdvice } from "@/lib/personalization";
 
 interface Insight {
-  type: "currency" | "holiday" | "risk" | "opportunity";
+  type: "currency" | "holiday" | "risk" | "opportunity" | "tip" | "seasonal";
   severity: "critical" | "warning" | "info" | "positive";
   title: string;
   value: string;
@@ -157,7 +159,10 @@ export async function GET() {
       }
     }
 
-    if (highestRisk && highestRisk.riskScore > 5) {
+    // Track for personalization
+    const highestRiskScore = highestRisk?.riskScore ?? 0;
+
+    if (highestRisk && highestRiskScore > 5) {
       const country = nameMap[highestRisk.code] || highestRisk.code;
       const severity: Insight["severity"] = highestRisk.riskScore > 7.5 ? "critical" : "warning";
 
@@ -186,5 +191,130 @@ export async function GET() {
     // Ekonomik veri alınamazsa atla
   }
 
+  // Determine highest risk level from section 3/4 for personalized insights
+  const highestRiskLevel = insights.find(i => i.type === "risk")?.severity === "critical" ? "Yüksek" : "Orta";
+
+  // 5. Market insight — sector-specific if user has profile
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: auth.userId },
+      select: {
+        sector: true, hsCode: true, profileCompleted: true,
+        companySize: true, exportExperience: true, annualRevenue: true,
+        targetRegions: true,
+      },
+    });
+
+    if (user?.profileCompleted && user.hsCode) {
+      // Check first watched country for market data
+      const topCountry = watchedCountries[0];
+      if (topCountry) {
+        const market = await getMarketAnalysis(topCountry.countryCode, user.hsCode);
+        if (market && market.demand.totalImport > 0) {
+          const shareText = market.turkeyShare.sharePercent > 0
+            ? `Türkiye payı: %${market.turkeyShare.sharePercent.toFixed(1)}`
+            : "";
+
+          insights.push({
+            type: "opportunity",
+            severity: "positive",
+            title: `${topCountry.countryName} — Sektörel Talep`,
+            value: `${market.demand.formatted} ithalat`,
+            description: `${topCountry.countryName}'nın sektörünüzdeki toplam ithalatı. ${shareText}`,
+          });
+        }
+      }
+    }
+
+    // 6. Personalized insights based on company profile
+    if (user) {
+      const tone = getPersonalizedTone({
+        companySize: user.companySize,
+        exportExperience: user.exportExperience,
+        annualRevenue: user.annualRevenue,
+        sector: user.sector,
+        hsCode: user.hsCode,
+        targetRegions: user.targetRegions ? user.targetRegions.split(",") : [],
+        profileCompleted: user.profileCompleted,
+      });
+
+      // Shipping advice based on company size
+      if (tone.shippingPreference === "grupaj") {
+        insights.push({
+          type: "tip",
+          severity: "info",
+          title: "Lojistik Tasarruf İpucu",
+          value: "Grupaj (LCL) sevkiyat",
+          description: getShippingAdvice(tone),
+        });
+      }
+
+      // Payment advice for new exporters with high-risk countries
+      const paymentAdvice = getPaymentAdvice(tone, highestRiskLevel);
+      if (paymentAdvice) {
+        insights.push({
+          type: "tip",
+          severity: "info",
+          title: "Ödeme Güvenliği",
+          value: tone.complexity === "basic" ? "İlk İhracat Rehberi" : "Strateji Notu",
+          description: paymentAdvice,
+        });
+      }
+
+      // Seasonal insight
+      const month = new Date().getMonth();
+      const seasonalInsight = getSeasonalInsight(month);
+      if (seasonalInsight) {
+        insights.push(seasonalInsight);
+      }
+    }
+  } catch {
+    // Market/personalized verisi alınamazsa atla
+  }
+
   return NextResponse.json({ insights });
+}
+
+function getSeasonalInsight(month: number): Insight | null {
+  // Ramazan (tahmini — her yıl ~10 gün erken kayar)
+  if (month === 2 || month === 3) {
+    return {
+      type: "seasonal",
+      severity: "warning",
+      title: "Mevsimsel Uyarı",
+      value: "Ramazan Dönemi",
+      description: "Ortadoğu ve Kuzey Afrika pazarlarında Ramazan döneminde iş temposu yavaşlar. Sevkiyatlarınızı önceden planlayın.",
+    };
+  }
+  // Yaz tatili — Avrupa
+  if (month === 6 || month === 7) {
+    return {
+      type: "seasonal",
+      severity: "info",
+      title: "Mevsimsel Not",
+      value: "Avrupa Yaz Tatili",
+      description: "Temmuz-Ağustos döneminde Avrupa'da yaz tatili nedeniyle karar alma süreçleri yavaşlar. Eylül siparişleri için şimdiden teklif gönderin.",
+    };
+  }
+  // Çin Yeni Yılı hazırlığı
+  if (month === 11 || month === 0) {
+    return {
+      type: "seasonal",
+      severity: "info",
+      title: "Mevsimsel Not",
+      value: "Çin Yeni Yılı Yaklaşıyor",
+      description: "Ocak-Şubat döneminde Çin'den tedarik duracak. Alternatif tedarikçi veya stok planlaması yapın.",
+    };
+  }
+  // İhracat sezonu başlangıcı
+  if (month === 8) {
+    return {
+      type: "seasonal",
+      severity: "positive",
+      title: "Sezon Başlangıcı",
+      value: "Sonbahar İhracat Sezonu",
+      description: "Eylül-Kasım dönemi Avrupa ve ABD pazarları için en yoğun sipariş dönemidir. Teklif ve numune hazırlıklarını tamamlayın.",
+    };
+  }
+  return null;
 }

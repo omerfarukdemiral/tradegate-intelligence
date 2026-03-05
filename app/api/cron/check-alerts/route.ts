@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { getCurrencyChange } from "@/lib/api/frankfurter";
+import { getCurrencyChange, getLatestRates } from "@/lib/api/frankfurter";
 import { getUpcomingHolidays } from "@/lib/api/nager-date";
 import { getCountryEconomicData } from "@/lib/api/world-bank";
+import { getTradeData } from "@/lib/api/comtrade";
 import { sendEmail } from "@/lib/email/resend";
 import { alertEmail } from "@/lib/email/templates";
 
@@ -57,6 +58,26 @@ async function isDuplicate(
 }
 
 // ─── Currency Check ───
+// Supports two threshold formats:
+// - Relative: "2" or "2%" → alert when 7-day change exceeds ±2%
+// - Absolute: ">40" or "<35" → alert when current rate crosses threshold
+
+function parseThreshold(raw: string): {
+  mode: "relative" | "above" | "below";
+  value: number;
+} | null {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith(">")) {
+    const val = parseFloat(trimmed.slice(1));
+    return isNaN(val) ? null : { mode: "above", value: val };
+  }
+  if (trimmed.startsWith("<")) {
+    const val = parseFloat(trimmed.slice(1));
+    return isNaN(val) ? null : { mode: "below", value: val };
+  }
+  const val = parseFloat(trimmed.replace("%", ""));
+  return isNaN(val) ? null : { mode: "relative", value: val };
+}
 
 async function checkCurrencyRules(
   user: UserWithRules
@@ -65,49 +86,84 @@ async function checkCurrencyRules(
   const currencyRules = user.watchRules.filter((r) => r.type === "currency");
   if (currencyRules.length === 0) return alerts;
 
-  // Country code → currency code mapping
   const codeToCurrency = new Map<string, string>();
   for (const wc of user.watchedCountries) {
     codeToCurrency.set(wc.countryCode, wc.currencyCode);
   }
 
-  // Collect unique currencies from all currency rules
-  const checkedCurrencies = new Set<string>();
+  // Cache rates to avoid repeated API calls
+  const rateCache = new Map<string, number>();
+  const changeCache = new Map<string, number>();
 
   for (const rule of currencyRules) {
+    const parsed = parseThreshold(rule.threshold);
+    if (!parsed) continue;
+
     const countryCodes = rule.countries.split(",").map((c) => c.trim());
-    const threshold = parseFloat(rule.threshold);
-    if (isNaN(threshold)) continue;
 
     for (const code of countryCodes) {
       const currency = codeToCurrency.get(code);
-      if (!currency || currency === "TRY" || checkedCurrencies.has(currency))
-        continue;
-      checkedCurrencies.add(currency);
+      if (!currency || currency === "TRY") continue;
+
+      const pair = `${currency}/TRY`;
 
       try {
-        const result = await getCurrencyChange(currency, "TRY", 7);
-        if (!result) continue;
+        if (parsed.mode === "relative") {
+          // % change mode
+          if (changeCache.has(currency)) continue; // already checked
+          const result = await getCurrencyChange(currency, "TRY", 7);
+          if (!result) continue;
+          changeCache.set(currency, result.change);
 
-        const absChange = Math.abs(result.change);
-        if (absChange < threshold) continue;
+          const absChange = Math.abs(result.change);
+          if (absChange < parsed.value) continue;
 
-        const pair = `${currency}/TRY`;
-        if (await isDuplicate(user.id, "currency", pair)) continue;
+          if (await isDuplicate(user.id, "currency", `${pair} %`)) continue;
 
-        const direction = result.change >= 0 ? "yükseldi" : "düştü";
-        const severity = absChange > 5 ? "critical" : "warning";
+          const direction = result.change >= 0 ? "yükseldi" : "düştü";
+          const severity = absChange > 5 ? "critical" : "warning";
 
-        alerts.push({
-          type: "currency",
-          title: `${pair} %${absChange.toFixed(1)} ${direction}`,
-          description: `Son 7 günde ${pair} kuru %${absChange.toFixed(1)} ${direction}. ${
-            severity === "critical"
-              ? "Hedge pozisyonunuzu acil gözden geçirin."
-              : "Döviz stratejinizi kontrol edin."
-          }`,
-          severity,
-        });
+          alerts.push({
+            type: "currency",
+            title: `${pair} %${absChange.toFixed(1)} ${direction}`,
+            description: `Son 7 günde ${pair} kuru %${absChange.toFixed(1)} ${direction}. ${
+              severity === "critical"
+                ? "Hedge pozisyonunuzu acil gözden geçirin."
+                : "Döviz stratejinizi kontrol edin."
+            }`,
+            severity,
+          });
+        } else {
+          // Absolute threshold mode (>X or <X)
+          let rate = rateCache.get(currency);
+          if (rate === undefined) {
+            const rates = await getLatestRates(currency, ["TRY"]);
+            if (!rates?.rates.TRY) continue;
+            rate = rates.rates.TRY;
+            rateCache.set(currency, rate);
+          }
+
+          const triggered =
+            parsed.mode === "above"
+              ? rate > parsed.value
+              : rate < parsed.value;
+          if (!triggered) continue;
+
+          const dedupKey = `${pair} ${parsed.mode === "above" ? ">" : "<"}${parsed.value}`;
+          if (await isDuplicate(user.id, "currency", dedupKey)) continue;
+
+          const symbol = parsed.mode === "above" ? "üzerinde" : "altında";
+          alerts.push({
+            type: "currency",
+            title: `${pair} = ${rate.toFixed(2)} (${parsed.value} ${symbol})`,
+            description: `${pair} kuru şu an ${rate.toFixed(2)} — belirlediğiniz ${parsed.value} eşiğinin ${symbol}. ${
+              parsed.mode === "above"
+                ? "Döviz alım stratejinizi gözden geçirin."
+                : "Avantajlı kur seviyesi — fiyatlandırmanızı güncelleyin."
+            }`,
+            severity: "warning",
+          });
+        }
       } catch {
         // API hatası — bu currency atlanır
       }
@@ -205,6 +261,7 @@ async function checkRiskRules(
 
   for (const rule of riskRules) {
     const countryCodes = rule.countries.split(",").map((c) => c.trim());
+    const riskThreshold = parseFloat(rule.threshold) || 6;
 
     for (const code of countryCodes) {
       if (checkedCountries.has(code)) continue;
@@ -215,15 +272,15 @@ async function checkRiskRules(
         const countryName = codeToName.get(code) || code;
         const score = econ.riskScore;
 
-        // High risk alert
-        if (score > 6) {
-          const dedupKey = `${code} risk yüksek`;
+        // High risk alert — use user's threshold
+        if (score > riskThreshold) {
+          const dedupKey = `${code} risk >${riskThreshold}`;
           if (await isDuplicate(user.id, "risk", dedupKey)) continue;
 
           alerts.push({
             type: "risk",
             title: `${countryName} risk skoru yüksek (${score.toFixed(1)})`,
-            description: `${countryName}'nın ticaret risk skoru ${score.toFixed(1)}/10 seviyesinde. ${
+            description: `${countryName}'nın ticaret risk skoru ${score.toFixed(1)}/10 seviyesinde (eşik: ${riskThreshold}). ${
               score > 7.5
                 ? "Akreditif (LC) kullanımı şiddetle önerilir."
                 : "Ödeme ve sevkiyat koşullarını gözden geçirin."
@@ -232,20 +289,89 @@ async function checkRiskRules(
           });
         }
 
-        // Low risk = opportunity
+        // Low risk = opportunity (always check at <3)
         if (score < 3) {
           const dedupKey = `${code} risk iyi`;
           if (await isDuplicate(user.id, "opportunity", dedupKey)) continue;
 
           alerts.push({
             type: "opportunity",
-            title: `${countryName} risk skoru iyi (${score.toFixed(1)})`,
+            title: `${countryName} düşük riskli pazar (${score.toFixed(1)})`,
             description: `${countryName}'nın risk skoru ${score.toFixed(1)}/10 — düşük riskli pazar. Açık hesap (OA) veya vesaik mukabili ödeme değerlendirilebilir.`,
             severity: "positive",
           });
         }
       } catch {
         // API hatası — bu ülke atlanır
+      }
+    }
+  }
+
+  return alerts;
+}
+
+// ─── Trade Check ───
+
+async function checkTradeRules(
+  user: UserWithRules
+): Promise<NewAlert[]> {
+  const alerts: NewAlert[] = [];
+  const tradeRules = user.watchRules.filter((r) => r.type === "trade");
+  if (tradeRules.length === 0) return alerts;
+
+  const codeToName = new Map<string, string>();
+  for (const wc of user.watchedCountries) {
+    codeToName.set(wc.countryCode, wc.countryName);
+  }
+
+  const checkedCountries = new Set<string>();
+
+  for (const rule of tradeRules) {
+    const countryCodes = rule.countries === "Tüm ülkeler"
+      ? user.watchedCountries.map((wc) => wc.countryCode)
+      : rule.countries.split(",").map((c) => c.trim());
+
+    for (const code of countryCodes) {
+      if (checkedCountries.has(code)) continue;
+      checkedCountries.add(code);
+
+      try {
+        const tradeData = await getTradeData(code);
+        if (!tradeData) continue;
+
+        const countryName = codeToName.get(code) || tradeData.partnerCountry || code;
+
+        // Large trade surplus → opportunity alert
+        if (tradeData.tradeBalance > 0 && tradeData.totalExport > 1e9) {
+          const dedupKey = `${code} ihracat güçlü`;
+          if (await isDuplicate(user.id, "opportunity", dedupKey)) continue;
+
+          alerts.push({
+            type: "opportunity",
+            title: `${countryName} — güçlü ihracat pazarı`,
+            description: `Türkiye'nin ${countryName}'a ihracatı ${tradeData.exportFormatted} (fazla: ${tradeData.balanceFormatted}). ${
+              tradeData.topExportSectors.length > 0
+                ? `Öne çıkan sektörler: ${tradeData.topExportSectors.slice(0, 3).map((s) => s.sectorName).join(", ")}.`
+                : ""
+            }`,
+            severity: "positive",
+          });
+        }
+
+        // Large trade deficit → risk alert for import dependency
+        if (tradeData.tradeBalance < -2e9) {
+          const dedupKey = `${code} ithalat bağımlılığı`;
+          if (await isDuplicate(user.id, "risk", dedupKey)) continue;
+
+          alerts.push({
+            type: "risk",
+            title: `${countryName} — yüksek ithalat bağımlılığı`,
+            description: `Türkiye'nin ${countryName}'dan ithalatı ${tradeData.importFormatted}, açık: ${tradeData.balanceFormatted}. Alternatif tedarikçi değerlendirmesi yapılabilir.`,
+            severity: "warning",
+          });
+        }
+      } catch {
+        // Trade veri hatası — atla
       }
     }
   }
@@ -264,6 +390,7 @@ function shouldNotify(
   if (alertType === "holiday") return prefs.holidayAlerts;
   if (alertType === "risk" || alertType === "opportunity")
     return prefs.riskAlerts;
+  if (alertType === "trade") return prefs.riskAlerts; // trade alerts follow risk preference
   return false;
 }
 
@@ -336,6 +463,13 @@ export async function POST(request: Request) {
         newAlerts.push(...riskAlerts);
       } catch (e) {
         errors.push(`Risk check failed for ${user.email}: ${e}`);
+      }
+
+      try {
+        const tradeAlerts = await checkTradeRules(user);
+        newAlerts.push(...tradeAlerts);
+      } catch (e) {
+        errors.push(`Trade check failed for ${user.email}: ${e}`);
       }
 
       if (newAlerts.length === 0) continue;

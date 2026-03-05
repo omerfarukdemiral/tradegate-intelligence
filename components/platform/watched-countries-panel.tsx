@@ -12,6 +12,8 @@ import {
   ArrowDownRight,
   Trash2,
   Loader2,
+  FileText,
+  GitCompareArrows,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +21,10 @@ import { Button } from "@/components/ui/button";
 import { AddCountryDialog } from "./add-country-dialog";
 import { DashboardInsights } from "./dashboard-insights";
 import { MarketFitRanking } from "./market-fit-ranking";
+import { WeeklyActions } from "./weekly-actions";
+import { DailyTip } from "./daily-tip";
+import { MarketPulse } from "./market-pulse";
+import { ExportReadiness } from "./export-readiness";
 import { useWatchedCountriesDB } from "@/lib/hooks/use-watched-countries-db";
 import { useAuth } from "@/lib/auth-context";
 
@@ -226,7 +232,7 @@ export function WatchedCountriesPanel() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-serif text-2xl font-medium text-tg-snow">
             Dashboard
@@ -235,7 +241,23 @@ export function WatchedCountriesPanel() {
             İhracat portföyünüzün anlık görünümü
           </p>
         </div>
-        <AddCountryDialog onAdd={addCountry} isWatched={isWatched} />
+        <div className="flex items-center gap-2">
+          <AddCountryDialog onAdd={addCountry} isWatched={isWatched} />
+          <Button variant="outline" size="sm" className="border-white/10 text-tg-cloud" asChild>
+            <Link href="/rapor">
+              <FileText className="mr-1.5 size-3.5" />
+              Rapor Oluştur
+            </Link>
+          </Button>
+          {countries.length >= 2 && (
+            <Button variant="outline" size="sm" className="border-white/10 text-tg-cloud" asChild>
+              <Link href="/karsilastir">
+                <GitCompareArrows className="mr-1.5 size-3.5" />
+                Karşılaştır
+              </Link>
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Stat Cards */}
@@ -264,6 +286,15 @@ export function WatchedCountriesPanel() {
         ))}
       </div>
 
+      {/* Weekly Actions */}
+      <WeeklyActions />
+
+      {/* Daily Tip */}
+      <DailyTip />
+
+      {/* Export Readiness Score */}
+      <ExportReadiness />
+
       {/* Insights */}
       <DashboardInsights />
 
@@ -277,6 +308,9 @@ export function WatchedCountriesPanel() {
           }))}
         />
       )}
+
+      {/* Market Pulse */}
+      <MarketPulse />
 
       {/* Countries List */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">

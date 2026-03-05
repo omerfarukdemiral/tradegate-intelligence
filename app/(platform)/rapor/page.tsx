@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from "react";
 import {
   FileText,
-  Download,
   Globe,
   TrendingUp,
   Plus,
@@ -11,6 +10,7 @@ import {
   Search,
   Check,
   Trash2,
+  Eye,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -30,10 +30,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { generateCountryReport, generateMarketEntryReport } from "@/lib/pdf/generate-report";
 import { useAuth } from "@/lib/auth-context";
-import { SECTOR_LABELS, HS_CODE_LABELS } from "@/lib/sectors";
 import { toast } from "sonner";
+import { ReportDetailSheet } from "@/components/platform/report-detail-sheet";
 
 interface SearchResult {
   code: string;
@@ -63,7 +62,8 @@ export default function ReportsPage() {
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [reportType, setReportType] = useState<string>("country");
-  const [generating, setGenerating] = useState<string | null>(null);
+  const [selectedReport, setSelectedReport] = useState<SavedReport | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   useEffect(() => {
     if (!user) { setLoading(false); return; }
@@ -108,7 +108,7 @@ export default function ReportsPage() {
         toast.success("Rapor oluşturuldu");
       } else {
         const data = await res.json().catch(() => null);
-        toast.error(data?.code === "PLAN_LIMIT" ? data.error : "Rapor oluşturulamadı");
+        toast.error("Rapor oluşturulamadı");
       }
     } catch {
       toast.error("Rapor oluşturulurken bir hata oluştu");
@@ -121,134 +121,10 @@ export default function ReportsPage() {
     toast.success("Rapor silindi");
   }, []);
 
-  const downloadReport = useCallback(async (report: SavedReport) => {
-    setGenerating(report.id);
-    try {
-      if (report.type === "market_entry") {
-        // Pazar Giriş Raporu — sektörel veriler
-        const [marketRes, econRes] = await Promise.all([
-          fetch(`/api/market/${report.countryCode}`).then((r) => r.ok ? r.json() : null),
-          fetch(`/api/economic/${report.countryCode}`).then((r) => r.ok ? r.json() : null),
-        ]);
-
-        if (!marketRes?.market) {
-          toast.error("Pazar verisi alınamadı. Firma profilinizi tamamlayın.");
-          return;
-        }
-
-        const m = marketRes.market;
-        const fs = marketRes.fitScore;
-        const formatVal = (v: number) => {
-          if (v >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
-          if (v >= 1e6) return `$${(v / 1e6).toFixed(0)}M`;
-          if (v >= 1e3) return `$${(v / 1e3).toFixed(0)}K`;
-          return `$${v.toFixed(0)}`;
-        };
-
-        generateMarketEntryReport({
-          countryName: report.countryName,
-          countryCode: report.countryCode,
-          date: new Date(report.createdAt).toLocaleDateString("tr-TR"),
-          companyName: user?.company ?? user?.firstName ?? "N/A",
-          sectorLabel: SECTOR_LABELS[user?.sector ?? ""] ?? "Belirtilmedi",
-          hsCode: `${user?.hsCode ?? marketRes.meta?.hsCode ?? "N/A"} — ${HS_CODE_LABELS[user?.hsCode ?? ""] ?? ""}`,
-          market: {
-            totalImport: m.demand?.formatted ?? "N/A",
-            year: m.demand?.year ?? new Date().getFullYear() - 1,
-            turkeyExport: m.turkeyShare?.formatted ?? "N/A",
-            turkeyShare: `%${m.turkeyShare?.sharePercent?.toFixed(1) ?? "0"}`,
-            turkeyRank: m.turkeyShare?.rank ?? 0,
-          },
-          competitors: (m.competitors ?? []).map((c: { countryName: string; share: number; formatted: string }) => ({
-            name: c.countryName,
-            share: `%${c.share.toFixed(1)}`,
-            value: c.formatted,
-          })),
-          trend: (m.trend ?? []).map((t: { year: number; importValue: number }) => ({
-            year: t.year,
-            value: formatVal(t.importValue),
-          })),
-          fitScore: {
-            total: fs?.total ?? 0,
-            label: fs?.label ?? "N/A",
-            breakdown: fs?.breakdown ?? {
-              marketSize: 0, growth: 0, competition: 0,
-              risk: 0, logistics: 0, tradeEase: 0, currencyStability: 0,
-            },
-          },
-          economic: {
-            gdp: econRes?.gdpFormatted ?? "N/A",
-            inflation: econRes?.inflation != null ? `%${econRes.inflation.toFixed(1)}` : "N/A",
-            unemployment: econRes?.unemployment != null ? `%${econRes.unemployment.toFixed(1)}` : "N/A",
-            riskScore: econRes?.riskScore?.toFixed(1) ?? "N/A",
-            riskLevel: econRes?.riskLevel ?? "Orta",
-            lpi: econRes?.lpiScore != null ? `${econRes.lpiScore.toFixed(1)}/5` : "N/A",
-          },
-          currency: {
-            pair: marketRes.meta?.currency ? `${marketRes.meta.currency}/TRY` : "EUR/TRY",
-            rate: marketRes.meta?.currencyRate?.toFixed(4) ?? "N/A",
-            volatility: marketRes.meta?.volatility != null ? `%${Math.abs(marketRes.meta.volatility).toFixed(1)}` : "N/A",
-          },
-          customs: {
-            tariff: marketRes.meta?.tariff != null ? `%${marketRes.meta.tariff}` : "N/A",
-            agreement: marketRes.meta?.hasTradeAgreement ? "Evet (Tercihli Tarife)" : null,
-            docs: [
-              "Ticari Fatura (Commercial Invoice)",
-              "Ceki Listesi (Packing List)",
-              "Konsimento / CMR (Bill of Lading)",
-              "Mense Sahadetnamesi (Certificate of Origin)",
-              marketRes.meta?.hasTradeAgreement ? "A.TR / EUR.1 Dolasim Belgesi" : "Genel Dolasim Belgesi",
-            ],
-          },
-        });
-        toast.success("Pazar Giriş Raporu indirildi");
-      } else {
-        // Standart ülke raporu
-        const [econRes, tradeRes, currencyRes, holidaysRes] = await Promise.all([
-          fetch(`/api/economic/${report.countryCode}`).then((r) => r.ok ? r.json() : null),
-          fetch(`/api/trade/${report.countryCode}`).then((r) => r.ok ? r.json() : null),
-          fetch(`/api/currency/trend?base=${report.type === "currency" ? report.countryCode : "EUR"}&target=TRY&days=30`).then((r) => r.ok ? r.json() : null),
-          fetch(`/api/holidays/${report.countryCode}?days=90`).then((r) => r.ok ? r.json() : null),
-        ]);
-        generateCountryReport({
-          title: report.title,
-          date: new Date(report.createdAt).toLocaleDateString("tr-TR"),
-          countryName: report.countryName,
-          countryCode: report.countryCode,
-          economic: {
-            gdp: econRes?.gdpFormatted ?? "N/A",
-            inflation: econRes?.inflation != null ? `%${econRes.inflation.toFixed(1)}` : "N/A",
-            unemployment: econRes?.unemployment != null ? `%${econRes.unemployment.toFixed(1)}` : "N/A",
-            riskScore: econRes?.riskScore?.toFixed(1) ?? "N/A",
-            riskLevel: econRes?.riskLevel ?? "Orta",
-            lpi: econRes?.lpiScore != null ? `${econRes.lpiScore.toFixed(1)}/5` : "N/A",
-            tradePctGdp: econRes?.tradePctGdp != null ? `%${econRes.tradePctGdp.toFixed(0)}` : "N/A",
-          },
-          trade: {
-            exportFormatted: tradeRes?.exportFormatted ?? "N/A",
-            importFormatted: tradeRes?.importFormatted ?? "N/A",
-            totalFormatted: tradeRes?.totalFormatted ?? "N/A",
-            balanceFormatted: tradeRes?.balanceFormatted ?? "N/A",
-            topSectors: tradeRes?.topExportSectors?.map((s: { sectorName: string; share: number }) => ({ name: s.sectorName, share: s.share.toFixed(0) })) ?? [],
-          },
-          currency: {
-            pair: currencyRes?.pair ?? "EUR/TRY",
-            rate: currencyRes?.currentRate?.toFixed(4) ?? "N/A",
-            change7d: currencyRes?.change7d ?? "N/A",
-            change30d: currencyRes?.change30d ?? "N/A",
-          },
-          holidays: {
-            businessDays: holidaysRes?.businessDaysNext30 ?? 0,
-            totalHolidays: holidaysRes?.totalUpcoming ?? 0,
-            upcoming: holidaysRes?.holidays?.slice(0, 5).map((h: { localName: string; date: string }) => ({ name: h.localName, date: new Date(h.date).toLocaleDateString("tr-TR") })) ?? [],
-          },
-        });
-        toast.success("PDF raporu indirildi");
-      }
-    } catch {
-      toast.error("Rapor oluşturulurken bir hata oluştu");
-    } finally { setGenerating(null); }
-  }, [user]);
+  const openReport = useCallback((report: SavedReport) => {
+    setSelectedReport(report);
+    setSheetOpen(true);
+  }, []);
 
   const reportTypeInfo = {
     market_entry: { icon: TrendingUp, color: "text-tg-violet", bg: "bg-tg-violet/10" },
@@ -266,7 +142,7 @@ export default function ReportsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="font-serif text-2xl font-medium text-tg-snow">Raporlar</h1>
-          <p className="mt-1 text-sm text-tg-mist">İhracat analizlerinizi PDF olarak raporlayın</p>
+          <p className="mt-1 text-sm text-tg-mist">İhracat analizlerinizi görüntüleyin ve PDF olarak indirin</p>
         </div>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
@@ -331,7 +207,14 @@ export default function ReportsPage() {
               const typeInfo = reportTypeInfo[report.type as keyof typeof reportTypeInfo] ?? reportTypeInfo.country;
               const Icon = typeInfo.icon;
               return (
-                <div key={report.id} className="group flex items-center justify-between rounded-lg border border-white/[0.04] bg-white/[0.015] px-4 py-3">
+                <div
+                  key={report.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => openReport(report)}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") openReport(report); }}
+                  className="group flex w-full cursor-pointer items-center justify-between rounded-lg border border-white/[0.04] bg-white/[0.015] px-4 py-3 text-left transition-colors hover:border-white/[0.08] hover:bg-white/[0.03]"
+                >
                   <div className="flex items-center gap-3">
                     <div className={`flex size-10 items-center justify-center rounded-lg ${typeInfo.bg}`}><Icon className={`size-5 ${typeInfo.color}`} /></div>
                     <div>
@@ -345,12 +228,18 @@ export default function ReportsPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge variant="outline" className="border-0 bg-tg-emerald/15 text-[10px] font-semibold text-tg-emerald"><Check className="mr-1 size-3" />Hazır</Badge>
-                    <Button variant="ghost" size="sm" className="text-tg-mist hover:text-tg-cloud" onClick={() => downloadReport(report)} disabled={generating === report.id}>
-                      {generating === report.id ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
-                    </Button>
-                    <Button variant="ghost" size="sm" className="text-tg-mist/30 opacity-0 hover:text-tg-rose group-hover:opacity-100" onClick={() => deleteReport(report.id)}>
+                    <div className="flex size-8 items-center justify-center rounded-md text-tg-mist transition-colors group-hover:bg-white/[0.06] group-hover:text-tg-cloud">
+                      <Eye className="size-4" />
+                    </div>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      className="flex size-8 items-center justify-center rounded-md text-tg-mist/30 opacity-0 transition-all hover:text-tg-rose group-hover:opacity-100"
+                      onClick={(e) => { e.stopPropagation(); deleteReport(report.id); }}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); deleteReport(report.id); } }}
+                    >
                       <Trash2 className="size-4" />
-                    </Button>
+                    </div>
                   </div>
                 </div>
               );
@@ -358,6 +247,12 @@ export default function ReportsPage() {
           )}
         </CardContent>
       </Card>
+
+      <ReportDetailSheet
+        report={selectedReport}
+        open={sheetOpen}
+        onOpenChange={setSheetOpen}
+      />
     </div>
   );
 }

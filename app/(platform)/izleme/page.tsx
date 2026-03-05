@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
   Loader2,
+  ArrowUpDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -56,6 +57,12 @@ interface WatchRule {
   active: boolean;
 }
 
+interface WatchedCountry {
+  countryCode: string;
+  countryName: string;
+  currencyCode: string;
+}
+
 const ALERT_META = {
   currency: {
     icon: TrendingUp,
@@ -91,20 +98,25 @@ export default function AlertsPage() {
   const { user } = useAuth();
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [rules, setRules] = useState<WatchRule[]>([]);
+  const [watchedCountries, setWatchedCountries] = useState<WatchedCountry[]>([]);
   const [loading, setLoading] = useState(!!user);
   const [ruleDialogOpen, setRuleDialogOpen] = useState(false);
+
+  // Rule form state
   const [newRuleType, setNewRuleType] = useState("currency");
   const [newRuleThreshold, setNewRuleThreshold] = useState("");
-  const [newRuleCountries, setNewRuleCountries] = useState("");
+  const [currencyMode, setCurrencyMode] = useState<"relative" | "above" | "below">("relative");
+  const [selectedCountries, setSelectedCountries] = useState<string[]>([]);
 
   useEffect(() => {
     if (!user) return;
 
     async function load() {
       try {
-        const [alertsRes, rulesRes] = await Promise.all([
+        const [alertsRes, rulesRes, countriesRes] = await Promise.all([
           fetch("/api/user/alerts"),
           fetch("/api/user/watch-rules"),
+          fetch("/api/user/watched-countries"),
         ]);
         if (alertsRes.ok) {
           const data = await alertsRes.json();
@@ -113,6 +125,10 @@ export default function AlertsPage() {
         if (rulesRes.ok) {
           const data = await rulesRes.json();
           setRules(data.rules ?? []);
+        }
+        if (countriesRes.ok) {
+          const data = await countriesRes.json();
+          setWatchedCountries(data.countries ?? []);
         }
       } catch { /* ignore */ }
       setLoading(false);
@@ -168,25 +184,50 @@ export default function AlertsPage() {
     toast.success("Kural silindi");
   }, []);
 
+  const toggleCountry = (code: string) => {
+    setSelectedCountries((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
+    );
+  };
+
   const addRule = async () => {
     if (!newRuleThreshold && newRuleType !== "trade") return;
 
-    const typeLabels: Record<string, string> = {
-      currency: `Döviz değişimi > %${newRuleThreshold}`,
-      risk: `Risk skoru değişimi > ${newRuleThreshold}`,
+    // Build threshold string
+    let thresholdValue = newRuleThreshold;
+    if (newRuleType === "currency") {
+      if (currencyMode === "above") thresholdValue = `>${newRuleThreshold}`;
+      else if (currencyMode === "below") thresholdValue = `<${newRuleThreshold}`;
+    }
+
+    // Build label
+    const labelMap: Record<string, string> = {
+      currency:
+        currencyMode === "relative"
+          ? `Döviz değişimi > %${newRuleThreshold}`
+          : currencyMode === "above"
+            ? `Kur > ${newRuleThreshold}`
+            : `Kur < ${newRuleThreshold}`,
+      risk: `Risk skoru > ${newRuleThreshold}`,
       holiday: `Tatil uyarıları (${newRuleThreshold} gün önce)`,
       trade: "Ticaret değişikliği takibi",
     };
+
+    // Build countries string
+    const countriesStr =
+      selectedCountries.length === 0 || selectedCountries.length === watchedCountries.length
+        ? watchedCountries.map((wc) => wc.countryCode).join(",")
+        : selectedCountries.join(",");
 
     try {
       const res = await fetch("/api/user/watch-rules", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          label: typeLabels[newRuleType] ?? "Yeni kural",
+          label: labelMap[newRuleType] ?? "Yeni kural",
           type: newRuleType,
-          threshold: newRuleThreshold,
-          countries: newRuleCountries || "Tüm ülkeler",
+          threshold: thresholdValue,
+          countries: countriesStr,
         }),
       });
       if (res.ok) {
@@ -195,7 +236,7 @@ export default function AlertsPage() {
         toast.success("Yeni izleme kuralı eklendi");
       } else {
         const data = await res.json().catch(() => null);
-        toast.error(data?.code === "PLAN_LIMIT" ? data.error : "Kural eklenemedi");
+        toast.error("Kural eklenemedi");
       }
     } catch {
       toast.error("Kural eklenirken bir hata oluştu");
@@ -203,7 +244,20 @@ export default function AlertsPage() {
 
     setRuleDialogOpen(false);
     setNewRuleThreshold("");
-    setNewRuleCountries("");
+    setSelectedCountries([]);
+    setCurrencyMode("relative");
+  };
+
+  // Format country list for display
+  const formatCountries = (countriesStr: string) => {
+    if (countriesStr === "Tüm ülkeler") return "Tüm izlenen ülkeler";
+    const codes = countriesStr.split(",").map((c) => c.trim());
+    const names = codes.map((code) => {
+      const wc = watchedCountries.find((w) => w.countryCode === code);
+      return wc?.countryName || code;
+    });
+    if (names.length <= 3) return names.join(", ");
+    return `${names.slice(0, 2).join(", ")} +${names.length - 2}`;
   };
 
   if (loading) {
@@ -225,7 +279,15 @@ export default function AlertsPage() {
             İhracat portföyünüzdeki değişiklikleri anlık takip edin
           </p>
         </div>
-        <Dialog open={ruleDialogOpen} onOpenChange={setRuleDialogOpen}>
+        <Dialog open={ruleDialogOpen} onOpenChange={(open) => {
+          setRuleDialogOpen(open);
+          if (!open) {
+            setNewRuleThreshold("");
+            setSelectedCountries([]);
+            setCurrencyMode("relative");
+            setNewRuleType("currency");
+          }
+        }}>
           <DialogTrigger asChild>
             <Button size="sm">
               <Plus className="mr-1.5 size-4" />
@@ -239,53 +301,160 @@ export default function AlertsPage() {
               </DialogTitle>
             </DialogHeader>
             <div className="space-y-4">
+              {/* Rule Type */}
               <div className="space-y-2">
                 <Label className="text-tg-cloud">Kural Tipi</Label>
-                <Select value={newRuleType} onValueChange={setNewRuleType}>
+                <Select value={newRuleType} onValueChange={(v) => {
+                  setNewRuleType(v);
+                  setNewRuleThreshold("");
+                  setCurrencyMode("relative");
+                }}>
                   <SelectTrigger className="border-white/[0.08] bg-white/[0.03] text-tg-cloud">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="border-white/[0.08] bg-tg-slate">
-                    <SelectItem value="currency">Döviz Değişimi</SelectItem>
-                    <SelectItem value="risk">Risk Skoru</SelectItem>
-                    <SelectItem value="holiday">Tatil Uyarısı</SelectItem>
-                    <SelectItem value="trade">Ticaret Değişikliği</SelectItem>
+                    <SelectItem value="currency">
+                      <span className="flex items-center gap-2">
+                        <TrendingUp className="size-3.5 text-tg-amber" />
+                        Döviz Kuru
+                      </span>
+                    </SelectItem>
+                    <SelectItem value="risk">
+                      <span className="flex items-center gap-2">
+                        <Shield className="size-3.5 text-tg-rose" />
+                        Risk Skoru
+                      </span>
+                    </SelectItem>
+                    <SelectItem value="holiday">
+                      <span className="flex items-center gap-2">
+                        <Calendar className="size-3.5 text-tg-violet" />
+                        Tatil Uyarısı
+                      </span>
+                    </SelectItem>
+                    <SelectItem value="trade">
+                      <span className="flex items-center gap-2">
+                        <ArrowUpDown className="size-3.5 text-tg-emerald" />
+                        Ticaret Değişikliği
+                      </span>
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
+
+              {/* Currency-specific: mode selector */}
+              {newRuleType === "currency" && (
+                <div className="space-y-2">
+                  <Label className="text-tg-cloud">Uyarı Modu</Label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {([
+                      { mode: "relative" as const, label: "% Değişim", desc: "7 günlük" },
+                      { mode: "above" as const, label: "Üst Eşik", desc: "Kur > X" },
+                      { mode: "below" as const, label: "Alt Eşik", desc: "Kur < X" },
+                    ]).map(({ mode, label, desc }) => (
+                      <button
+                        key={mode}
+                        onClick={() => setCurrencyMode(mode)}
+                        className={`rounded-lg border p-2.5 text-center transition-colors ${
+                          currencyMode === mode
+                            ? "border-tg-amber/40 bg-tg-amber/10 text-tg-amber"
+                            : "border-white/[0.06] bg-white/[0.02] text-tg-mist hover:border-white/[0.12]"
+                        }`}
+                      >
+                        <div className="text-xs font-medium">{label}</div>
+                        <div className="mt-0.5 text-[10px] opacity-60">{desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Threshold input */}
               {newRuleType !== "trade" && (
                 <div className="space-y-2">
                   <Label className="text-tg-cloud">
                     {newRuleType === "currency"
-                      ? "Eşik (% değişim)"
+                      ? currencyMode === "relative"
+                        ? "Eşik (% değişim)"
+                        : currencyMode === "above"
+                          ? "Uyar: Kur bu değerin üzerindeyse"
+                          : "Uyar: Kur bu değerin altındaysa"
                       : newRuleType === "risk"
-                        ? "Eşik (skor değişimi)"
-                        : "Kaç gün önce uyar"}
+                        ? "Risk skoru eşiği (0-10)"
+                        : "Kaç gün öncesinden uyar"}
                   </Label>
                   <Input
                     value={newRuleThreshold}
                     onChange={(e) => setNewRuleThreshold(e.target.value)}
+                    type="number"
+                    step="any"
                     placeholder={
                       newRuleType === "currency"
-                        ? "örn. 2"
-                        : newRuleType === "risk"
-                          ? "örn. 1.0"
-                          : "örn. 7"
+                        ? currencyMode === "relative" ? "örn. 2" : "örn. 38.50"
+                        : newRuleType === "risk" ? "örn. 6" : "örn. 7"
                     }
                     className="border-white/[0.08] bg-white/[0.03] text-tg-cloud"
                   />
+                  {newRuleType === "currency" && currencyMode === "relative" && (
+                    <p className="text-[10px] text-tg-mist/50">
+                      Son 7 günde bu yüzdenin üzerinde değişim olursa uyarı alırsınız
+                    </p>
+                  )}
+                  {newRuleType === "currency" && currencyMode !== "relative" && (
+                    <p className="text-[10px] text-tg-mist/50">
+                      {currencyMode === "above" ? "Kur (XXX/TRY)" : "Kur (XXX/TRY)"} bu değeri {currencyMode === "above" ? "aştığında" : "düştüğünde"} uyarı alırsınız
+                    </p>
+                  )}
                 </div>
               )}
+
+              {/* Country Selection */}
               <div className="space-y-2">
                 <Label className="text-tg-cloud">Ülkeler</Label>
-                <Input
-                  value={newRuleCountries}
-                  onChange={(e) => setNewRuleCountries(e.target.value)}
-                  placeholder="örn. Almanya, İngiltere (boş = tümü)"
-                  className="border-white/[0.08] bg-white/[0.03] text-tg-cloud"
-                />
+                {watchedCountries.length === 0 ? (
+                  <p className="text-xs text-tg-mist/50">
+                    Henüz izlenen ülke yok. Dashboard&apos;dan ülke ekleyin.
+                  </p>
+                ) : (
+                  <div className="max-h-[120px] space-y-1 overflow-y-auto rounded-lg border border-white/[0.06] bg-white/[0.02] p-2">
+                    <button
+                      onClick={() =>
+                        setSelectedCountries(
+                          selectedCountries.length === watchedCountries.length
+                            ? []
+                            : watchedCountries.map((wc) => wc.countryCode)
+                        )
+                      }
+                      className={`w-full rounded-md px-2 py-1.5 text-left text-xs transition-colors ${
+                        selectedCountries.length === 0 || selectedCountries.length === watchedCountries.length
+                          ? "bg-tg-emerald/10 text-tg-emerald"
+                          : "text-tg-mist hover:bg-white/[0.04]"
+                      }`}
+                    >
+                      Tüm izlenen ülkeler ({watchedCountries.length})
+                    </button>
+                    {watchedCountries.map((wc) => (
+                      <button
+                        key={wc.countryCode}
+                        onClick={() => toggleCountry(wc.countryCode)}
+                        className={`w-full rounded-md px-2 py-1.5 text-left text-xs transition-colors ${
+                          selectedCountries.includes(wc.countryCode)
+                            ? "bg-tg-sky/10 text-tg-sky"
+                            : "text-tg-mist hover:bg-white/[0.04]"
+                        }`}
+                      >
+                        {wc.countryName}
+                        <span className="ml-1 text-[10px] opacity-50">
+                          {wc.currencyCode}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-              <Button onClick={addRule} className="w-full">
+
+              <Button onClick={addRule} className="w-full" disabled={
+                (!newRuleThreshold && newRuleType !== "trade") || watchedCountries.length === 0
+              }>
                 Kural Ekle
               </Button>
             </div>
@@ -405,22 +574,37 @@ export default function AlertsPage() {
               {rules.length === 0 ? (
                 <div className="py-6 text-center">
                   <p className="text-sm text-tg-mist">Kural bulunmuyor</p>
+                  <p className="mt-1 text-xs text-tg-mist/50">
+                    Döviz, risk, tatil veya ticaret kuralları ekleyin
+                  </p>
                 </div>
               ) : (
-                rules.map((rule) => (
-                  <div key={rule.id} className="group rounded-lg border border-white/[0.04] bg-white/[0.015] p-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium text-tg-cloud">{rule.label}</span>
-                      <div className="flex items-center gap-2">
-                        <Switch checked={rule.active} onCheckedChange={() => toggleRule(rule.id)} />
-                        <button onClick={() => deleteRule(rule.id)} className="opacity-0 transition-opacity group-hover:opacity-100">
-                          <Trash2 className="size-3.5 text-tg-mist/30 hover:text-tg-rose" />
-                        </button>
+                rules.map((rule) => {
+                  const typeIcon = {
+                    currency: { Icon: TrendingUp, color: "text-tg-amber" },
+                    risk: { Icon: Shield, color: "text-tg-rose" },
+                    holiday: { Icon: Calendar, color: "text-tg-violet" },
+                    trade: { Icon: ArrowUpDown, color: "text-tg-emerald" },
+                  }[rule.type] ?? { Icon: Globe, color: "text-tg-mist" };
+
+                  return (
+                    <div key={rule.id} className="group rounded-lg border border-white/[0.04] bg-white/[0.015] p-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <typeIcon.Icon className={`size-3.5 ${typeIcon.color}`} />
+                          <span className="text-sm font-medium text-tg-cloud">{rule.label}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Switch checked={rule.active} onCheckedChange={() => toggleRule(rule.id)} />
+                          <button onClick={() => deleteRule(rule.id)} className="opacity-0 transition-opacity group-hover:opacity-100">
+                            <Trash2 className="size-3.5 text-tg-mist/30 hover:text-tg-rose" />
+                          </button>
+                        </div>
                       </div>
+                      <p className="mt-1 text-[11px] text-tg-mist/50">{formatCountries(rule.countries)}</p>
                     </div>
-                    <p className="mt-1 text-[11px] text-tg-mist/50">{rule.countries}</p>
-                  </div>
-                ))
+                  );
+                })
               )}
             </CardContent>
           </Card>

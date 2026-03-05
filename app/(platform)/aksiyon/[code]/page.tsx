@@ -24,6 +24,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { DataBadge } from "@/components/ui/data-badge";
+import { DocumentChecklistSheet } from "@/components/platform/document-checklist-sheet";
+import { CostCalculatorSheet } from "@/components/platform/cost-calculator-sheet";
+import { IncotermsSheet } from "@/components/platform/incoterms-sheet";
 import jsPDF from "jspdf";
 
 interface PaymentRecommendation {
@@ -34,6 +38,14 @@ interface PaymentRecommendation {
   color: string;
 }
 
+interface TransitRouteInfo {
+  mode: string;
+  days: number;
+  reason: string;
+  costLevel: string;
+  portOrBorder?: string;
+}
+
 interface ShippingRecommendation {
   bestDay: string | null;
   bestDayLabel: string;
@@ -42,6 +54,8 @@ interface ShippingRecommendation {
   estimatedTransitDays: number;
   transportMode: string;
   transportReason: string;
+  primaryRoute?: TransitRouteInfo;
+  alternativeRoutes?: TransitRouteInfo[];
 }
 
 interface CurrencyStrategy {
@@ -61,6 +75,10 @@ interface CustomsEstimate {
   requiredDocs: string[];
   estimatedClearanceDays: number;
   tips: string[];
+  tariffSource?: string;
+  mfnRate?: number | null;
+  effectiveRate?: number;
+  isCustomsUnion?: boolean;
 }
 
 interface RiskAssessment {
@@ -99,6 +117,10 @@ interface ActionCardData {
     topCompetitor: string;
     topCompetitorShare: number;
   } | null;
+  personalizedAdvice?: {
+    shipping?: string;
+    payment?: string;
+  } | null;
 }
 
 export default function ActionCardPage() {
@@ -126,88 +148,214 @@ export default function ActionCardPage() {
     if (!data) return;
     const doc = new jsPDF();
     const c = data.country;
-    let y = 20;
+    const pw = doc.internal.pageSize.getWidth();
+    const ph = doc.internal.pageSize.getHeight();
+    const tarih = new Date(data.generatedAt).toLocaleDateString("tr-TR", {
+      day: "numeric", month: "long", year: "numeric",
+    });
 
+    // ═══ Header ═══
+    doc.setFillColor(10, 15, 28);
+    doc.rect(0, 0, pw, 35, "F");
+    doc.setTextColor(248, 250, 252);
     doc.setFontSize(18);
-    doc.text(`${c.name} - Ihracat Aksiyon Karti`, 14, y);
-    y += 10;
+    doc.text("TradeGate Intelligence", 14, 16);
     doc.setFontSize(10);
-    doc.text(`Olusturulma: ${new Date(data.generatedAt).toLocaleDateString("tr-TR")}`, 14, y);
-    y += 10;
+    doc.setTextColor(148, 163, 184);
+    doc.text("Ihracat Aksiyon Karti", 14, 24);
+    doc.text(tarih, pw - 14, 16, { align: "right" });
+    doc.text(`${c.name} (${c.code})`, pw - 14, 24, { align: "right" });
 
-    // Summary
-    doc.setFontSize(11);
-    doc.text("OZET", 14, y);
-    y += 6;
-    doc.setFontSize(9);
-    const summaryLines = doc.splitTextToSize(data.summary, 180);
-    doc.text(summaryLines, 14, y);
-    y += summaryLines.length * 5 + 6;
+    let y = 45;
 
-    // Risk
-    doc.setFontSize(11);
-    doc.text(`RISK DEGERLENDIRMESI: ${data.risk.level} (${data.risk.overallScore.toFixed(1)}/10)`, 14, y);
-    y += 6;
-    doc.setFontSize(9);
-    doc.text(data.risk.insuranceRecommendation, 14, y);
+    // ═══ Ulke Bilgisi ═══
+    doc.setTextColor(30, 41, 59);
+    doc.setFontSize(16);
+    doc.text(`${c.name} — Ihracat Aksiyon Karti`, 14, y);
     y += 8;
 
-    // Payment
+    // ═══ Risk rozeti ═══
+    const riskColor: [number, number, number] =
+      risk.level === "Dusuk" ? [16, 185, 129]
+      : risk.level === "Yuksek" ? [244, 63, 94]
+      : [245, 158, 11];
+    doc.setFontSize(10);
+    doc.setTextColor(riskColor[0], riskColor[1], riskColor[2]);
+    doc.text(`Risk: ${risk.overallScore.toFixed(1)}/10 (${risk.level})`, 14, y);
+    y += 10;
+
+    // ═══ Ozet ═══
     doc.setFontSize(11);
+    doc.setTextColor(30, 41, 59);
+    doc.text("YONETICI OZETI", 14, y);
+    y += 6;
+    doc.setFontSize(9);
+    doc.setTextColor(71, 85, 105);
+    const summaryLines = doc.splitTextToSize(summary, 180);
+    doc.text(summaryLines, 14, y);
+    y += summaryLines.length * 4.5 + 6;
+
+    // ═══ Kisisellestrilmis Oneriler ═══
+    if (personalizedAdvice?.payment || personalizedAdvice?.shipping) {
+      doc.setFontSize(11);
+      doc.setTextColor(180, 130, 0);
+      doc.text("FIRMANIZA OZEL ONERILER", 14, y);
+      y += 6;
+      doc.setFontSize(9);
+      doc.setTextColor(100, 116, 139);
+      if (personalizedAdvice.payment) {
+        const lines = doc.splitTextToSize(personalizedAdvice.payment, 180);
+        doc.text(lines, 14, y);
+        y += lines.length * 4.5 + 2;
+      }
+      if (personalizedAdvice.shipping) {
+        const lines = doc.splitTextToSize(personalizedAdvice.shipping, 180);
+        doc.text(lines, 14, y);
+        y += lines.length * 4.5 + 2;
+      }
+      y += 4;
+    }
+
+    // ═══ Sektorel Pazar ═══
+    if (marketContext) {
+      doc.setFontSize(11);
+      doc.setTextColor(139, 92, 246);
+      doc.text(`SEKTOREL PAZAR: ${marketContext.sectorLabel}`, 14, y);
+      y += 6;
+      doc.setFontSize(9);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`Pazar buyuklugu: ${marketContext.demandFormatted}`, 14, y);
+      y += 5;
+      doc.text(`Turkiye payi: %${marketContext.turkeySharePercent.toFixed(1)}`, 14, y);
+      y += 5;
+      doc.text(`Ana rakip: ${marketContext.topCompetitor} (%${marketContext.topCompetitorShare.toFixed(1)})`, 14, y);
+      y += 8;
+    }
+
+    // ═══ Risk Faktorleri ═══
+    doc.setFontSize(11);
+    doc.setTextColor(30, 41, 59);
+    doc.text("RISK DEGERLENDIRMESI", 14, y);
+    y += 6;
+    doc.setFontSize(9);
+    doc.setTextColor(71, 85, 105);
+    for (const f of risk.factors) {
+      doc.text(`• ${f.label}: ${f.detail} (${f.score}/100)`, 14, y);
+      y += 5;
+    }
+    const insLines = doc.splitTextToSize(`Sigorta: ${risk.insuranceRecommendation}`, 180);
+    doc.text(insLines, 14, y);
+    y += insLines.length * 4.5 + 6;
+
+    // ═══ Odeme Yontemleri ═══
+    doc.setFontSize(11);
+    doc.setTextColor(30, 41, 59);
     doc.text("ODEME YONTEMI ONERILERI", 14, y);
     y += 6;
     doc.setFontSize(9);
-    for (const p of data.payment) {
-      doc.text(`[${p.suitability}] ${p.label} - ${p.description}`, 14, y);
+    doc.setTextColor(71, 85, 105);
+    for (const p of payment) {
+      doc.text(`[${p.suitability}] ${p.label} — ${p.description}`, 14, y);
       y += 5;
     }
     y += 4;
 
-    // Shipping
+    // ═══ Sevkiyat ═══
+    if (y > 230) { doc.addPage(); y = 20; }
     doc.setFontSize(11);
+    doc.setTextColor(30, 41, 59);
     doc.text("SEVKIYAT ONERISI", 14, y);
     y += 6;
     doc.setFontSize(9);
-    doc.text(`En uygun gun: ${data.shipping.bestDayLabel}`, 14, y);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`En uygun gun: ${shipping.bestDayLabel}`, 14, y);
     y += 5;
-    doc.text(`Transit suresi: ~${data.shipping.estimatedTransitDays} gun (${data.shipping.transportMode})`, 14, y);
+    doc.text(`Transit suresi: ~${shipping.estimatedTransitDays} gun (${shipping.transportMode})`, 14, y);
     y += 5;
-    doc.text(`Neden: ${data.shipping.transportReason}`, 14, y);
-    y += 8;
+    if (shipping.primaryRoute?.portOrBorder) {
+      doc.text(`Liman/Sinir: ${shipping.primaryRoute.portOrBorder}`, 14, y);
+      y += 5;
+    }
+    doc.text(`Neden: ${shipping.transportReason}`, 14, y);
+    y += 5;
 
-    // Currency
+    // Alternatif rotalar
+    if (shipping.alternativeRoutes && shipping.alternativeRoutes.length > 0) {
+      doc.text("Alternatif rotalar:", 14, y);
+      y += 5;
+      for (const r of shipping.alternativeRoutes) {
+        doc.text(`  • ${r.mode}: ~${r.days} gun — ${r.reason}`, 14, y);
+        y += 5;
+      }
+    }
+    y += 4;
+
+    // ═══ Doviz ═══
     doc.setFontSize(11);
+    doc.setTextColor(30, 41, 59);
     doc.text("DOVIZ STRATEJISI", 14, y);
     y += 6;
     doc.setFontSize(9);
-    doc.text(`${data.currency.pair}: ${data.currency.currentRate.toFixed(4)}`, 14, y);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`${currency.pair}: ${currency.currentRate.toFixed(4)}`, 14, y);
     y += 5;
-    doc.text(`Volatilite: ${data.currency.volatility} | Hedge: ${data.currency.hedgeUrgency}`, 14, y);
+    doc.text(`7 gun: ${currency.change7d >= 0 ? "+" : ""}${currency.change7d.toFixed(1)}% | 30 gun: ${currency.change30d >= 0 ? "+" : ""}${currency.change30d.toFixed(1)}%`, 14, y);
     y += 5;
-    const curLines = doc.splitTextToSize(data.currency.recommendation, 180);
+    doc.text(`Volatilite: ${currency.volatility} | Hedge Aciliyeti: ${currency.hedgeUrgency}`, 14, y);
+    y += 5;
+    const curLines = doc.splitTextToSize(currency.recommendation, 180);
     doc.text(curLines, 14, y);
-    y += curLines.length * 5 + 6;
+    y += curLines.length * 4.5 + 6;
 
-    // Customs
-    if (y < 250) {
-      doc.setFontSize(11);
-      doc.text("GUMRUK BILGILERI", 14, y);
-      y += 6;
-      doc.setFontSize(9);
-      doc.text(`Ortalama tarife: ${data.customs.avgTariffRate}`, 14, y);
+    // ═══ Gumruk ═══
+    if (y > 230) { doc.addPage(); y = 20; }
+    doc.setFontSize(11);
+    doc.setTextColor(30, 41, 59);
+    doc.text("GUMRUK & BELGELER", 14, y);
+    y += 6;
+    doc.setFontSize(9);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Tarife orani: ${customs.avgTariffRate}`, 14, y);
+    y += 5;
+    if (customs.tradeAgreement) {
+      doc.text(`Ticaret anlasmasi: ${customs.tradeAgreement}`, 14, y);
       y += 5;
-      if (data.customs.tradeAgreement) {
-        doc.text(`Ticaret anlasmasi: ${data.customs.tradeAgreement}`, 14, y);
-        y += 5;
-      }
-      doc.text(`Tahmini gumrukleme: ~${data.customs.estimatedClearanceDays} gun`, 14, y);
+    }
+    if (customs.isCustomsUnion) {
+      doc.text("AB Gumruk Birligi kapsaminda — sanayi urunlerinde sifir tarife", 14, y);
+      y += 5;
+    }
+    doc.text(`Tahmini gumrukleme: ~${customs.estimatedClearanceDays} gun`, 14, y);
+    y += 5;
+    if (customs.tariffSource) {
+      doc.text(`Kaynak: ${customs.tariffSource}`, 14, y);
+      y += 5;
+    }
+    y += 2;
+    doc.text("Gerekli belgeler:", 14, y);
+    y += 5;
+    for (const d of customs.requiredDocs) {
+      doc.text(`  • ${d}`, 14, y);
+      y += 4.5;
     }
 
-    // Footer
-    doc.setFontSize(8);
-    doc.text("TradeGate Intelligence | tradegate.io", 14, 285);
+    // ═══ Footer tum sayfalar ═══
+    const totalPages = doc.getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      doc.setFontSize(7);
+      doc.setTextColor(148, 163, 184);
+      doc.text("TradeGate Intelligence | tradegate.io", 14, ph - 8);
+      doc.text(`Sayfa ${i}/${totalPages}`, pw - 14, ph - 8, { align: "right" });
+    }
 
-    doc.save(`aksiyon-karti-${c.code.toLowerCase()}.pdf`);
+    // ═══ Dosya ismi: tradegate-almanya-aksiyon-karti.pdf ═══
+    const slug = c.name
+      .toLowerCase()
+      .replace(/ş/g, "s").replace(/ç/g, "c").replace(/ğ/g, "g")
+      .replace(/ı/g, "i").replace(/ö/g, "o").replace(/ü/g, "u")
+      .replace(/[^a-z0-9]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+    doc.save(`tradegate-${slug}-aksiyon-karti.pdf`);
   };
 
   if (loading) {
@@ -245,7 +393,7 @@ export default function ActionCardPage() {
     );
   }
 
-  const { country, payment, shipping, currency, customs, risk, summary, marketContext } = data;
+  const { country, payment, shipping, currency, customs, risk, summary, marketContext, personalizedAdvice } = data;
 
   const urgencyIcon = {
     Acil: <AlertTriangle className="size-4" />,
@@ -295,13 +443,31 @@ export default function ActionCardPage() {
             </p>
           </div>
         </div>
-        <Button
-          onClick={exportPDF}
-          className="bg-tg-emerald text-white hover:bg-tg-emerald/90"
-        >
-          <Download className="mr-2 size-4" />
-          PDF İndir
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <CostCalculatorSheet
+            countryCode={country.code}
+            countryName={country.name}
+            dutyRate={customs.effectiveRate}
+            exportExperience={null}
+          />
+          <IncotermsSheet
+            exportExperience={null}
+            transportMode={shipping.transportMode?.includes("Deniz") ? "deniz" : "kara"}
+          />
+          <DocumentChecklistSheet
+            countryCode={country.code}
+            countryName={country.name}
+            region={country.region}
+            hsCode={data.marketContext?.sectorLabel}
+          />
+          <Button
+            onClick={exportPDF}
+            className="bg-tg-emerald text-white hover:bg-tg-emerald/90"
+          >
+            <Download className="mr-2 size-4" />
+            PDF İndir
+          </Button>
+        </div>
       </div>
 
       {/* Summary Card */}
@@ -356,6 +522,32 @@ export default function ActionCardPage() {
         </Card>
       )}
 
+      {/* Personalized Advice */}
+      {personalizedAdvice && (personalizedAdvice.shipping || personalizedAdvice.payment) && (
+        <Card className="border-tg-amber/20 bg-tg-amber/[0.04]">
+          <CardContent className="p-4">
+            <div className="flex items-start gap-3">
+              <Banknote className="mt-0.5 size-5 shrink-0 text-tg-amber" />
+              <div className="flex-1 space-y-2">
+                <p className="text-xs font-medium uppercase tracking-wider text-tg-amber/80">
+                  Firmanıza Özel Öneriler
+                </p>
+                {personalizedAdvice.payment && (
+                  <p className="text-sm leading-relaxed text-tg-cloud">
+                    {personalizedAdvice.payment}
+                  </p>
+                )}
+                {personalizedAdvice.shipping && (
+                  <p className="text-sm leading-relaxed text-tg-cloud">
+                    {personalizedAdvice.shipping}
+                  </p>
+                )}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Grid — Risk + Payment */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Risk Assessment */}
@@ -364,6 +556,7 @@ export default function ActionCardPage() {
             <CardTitle className="flex items-center gap-2 text-base text-tg-cloud">
               <Shield className="size-4" />
               Risk Değerlendirmesi
+              <DataBadge confidence="gercek" source="World Bank" />
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -487,6 +680,7 @@ export default function ActionCardPage() {
             <CardTitle className="flex items-center gap-2 text-base text-tg-cloud">
               <Truck className="size-4" />
               Sevkiyat Önerisi
+              <DataBadge confidence="tahmini" />
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -505,25 +699,53 @@ export default function ActionCardPage() {
               </div>
             )}
 
-            {/* Transit Info */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-lg border border-white/[0.04] bg-white/[0.015] p-3 text-center">
-                <div className="font-serif text-lg font-semibold text-tg-snow">
-                  ~{shipping.estimatedTransitDays} gün
+            {/* Primary Route */}
+            <div className="rounded-lg border border-tg-sky/20 bg-tg-sky/[0.04] p-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline" className="border-0 bg-tg-sky/15 text-[9px] font-semibold text-tg-sky">
+                      Önerilen
+                    </Badge>
+                    <span className="text-sm font-medium text-tg-cloud">{shipping.transportMode}</span>
+                  </div>
+                  <p className="mt-1 text-xs text-tg-mist/60">{shipping.transportReason}</p>
+                  {shipping.primaryRoute?.portOrBorder && (
+                    <p className="mt-0.5 text-[10px] text-tg-mist/40">{shipping.primaryRoute.portOrBorder}</p>
+                  )}
                 </div>
-                <div className="text-[10px] text-tg-mist">Transit Süresi</div>
-              </div>
-              <div className="rounded-lg border border-white/[0.04] bg-white/[0.015] p-3 text-center">
-                <div className="text-sm font-semibold text-tg-snow">
-                  {shipping.transportMode}
+                <div className="text-right">
+                  <div className="font-serif text-lg font-semibold text-tg-snow">~{shipping.estimatedTransitDays} gün</div>
+                  <div className="text-[10px] text-tg-mist">
+                    {shipping.primaryRoute?.costLevel === "dusuk" ? "Düşük maliyet" : shipping.primaryRoute?.costLevel === "yuksek" ? "Yüksek maliyet" : "Orta maliyet"}
+                  </div>
                 </div>
-                <div className="text-[10px] text-tg-mist">Taşıma Modu</div>
               </div>
             </div>
 
-            <p className="text-xs text-tg-mist/60">
-              {shipping.transportReason}
-            </p>
+            {/* Alternative Routes */}
+            {shipping.alternativeRoutes && shipping.alternativeRoutes.length > 0 && (
+              <div>
+                <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wider text-tg-mist/50">Alternatif Rotalar</div>
+                <div className="space-y-1">
+                  {shipping.alternativeRoutes.map((route, i) => (
+                    <div key={i} className="flex items-center justify-between rounded-md border border-white/[0.04] bg-white/[0.015] px-3 py-2">
+                      <div>
+                        <span className="text-xs font-medium text-tg-cloud">{route.mode}</span>
+                        <span className="ml-2 text-[10px] text-tg-mist/50">{route.reason}</span>
+                        {route.portOrBorder && <span className="ml-1 text-[10px] text-tg-mist/30">· {route.portOrBorder}</span>}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-medium text-tg-cloud">~{route.days} gün</span>
+                        <span className={`text-[9px] ${route.costLevel === "dusuk" ? "text-tg-emerald" : route.costLevel === "yuksek" ? "text-tg-rose" : "text-tg-amber"}`}>
+                          {route.costLevel === "dusuk" ? "₺" : route.costLevel === "yuksek" ? "₺₺₺" : "₺₺"}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Avoid Dates */}
             {shipping.avoidDates.length > 0 && (
@@ -559,6 +781,7 @@ export default function ActionCardPage() {
             <CardTitle className="flex items-center gap-2 text-base text-tg-cloud">
               <TrendingUp className="size-4" />
               Döviz Stratejisi
+              <DataBadge confidence="gercek" source="ECB" />
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -627,19 +850,35 @@ export default function ActionCardPage() {
           <CardTitle className="flex items-center gap-2 text-base text-tg-cloud">
             <FileCheck2 className="size-4" />
             Gümrük & Belgeler
+            {customs.tariffSource && (
+              <DataBadge
+                confidence={customs.tariffSource.includes("WITS") || customs.tariffSource.includes("TARIC") || customs.isCustomsUnion ? "gercek" : "tahmini"}
+                source={customs.isCustomsUnion ? "GB" : customs.tariffSource.includes("WITS") ? "WITS" : undefined}
+              />
+            )}
           </CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {/* Left — Info */}
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 <div className="rounded-lg border border-white/[0.04] bg-white/[0.015] p-3 text-center">
                   <div className="text-sm font-semibold text-tg-snow">
                     {customs.avgTariffRate}
                   </div>
-                  <div className="text-[10px] text-tg-mist">Ortalama Tarife</div>
+                  <div className="text-[10px] text-tg-mist">
+                    {customs.tariffSource ? `Efektif Tarife` : "Ortalama Tarife"}
+                  </div>
                 </div>
+                {customs.mfnRate != null && (
+                  <div className="rounded-lg border border-white/[0.04] bg-white/[0.015] p-3 text-center">
+                    <div className="text-sm font-semibold text-tg-mist">
+                      %{customs.mfnRate.toFixed(1)}
+                    </div>
+                    <div className="text-[10px] text-tg-mist/60">MFN Oranı</div>
+                  </div>
+                )}
                 <div className="rounded-lg border border-white/[0.04] bg-white/[0.015] p-3 text-center">
                   <div className="font-serif text-lg font-semibold text-tg-snow">
                     ~{customs.estimatedClearanceDays} gün
@@ -647,6 +886,21 @@ export default function ActionCardPage() {
                   <div className="text-[10px] text-tg-mist">Gümrükleme Süresi</div>
                 </div>
               </div>
+
+              {/* Customs Union badge */}
+              {customs.isCustomsUnion && (
+                <div className="rounded-lg bg-tg-emerald/[0.06] px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="size-4 text-tg-emerald" />
+                    <span className="text-sm font-medium text-tg-emerald">
+                      AB Gümrük Birliği Kapsamında
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-tg-mist/60">
+                    Sanayi ürünlerinde (HS 25-97) sıfır tarife uygulanır.
+                  </p>
+                </div>
+              )}
 
               {customs.tradeAgreement && (
                 <div className="rounded-lg bg-tg-sky/[0.06] px-4 py-3">
@@ -659,6 +913,16 @@ export default function ActionCardPage() {
                   <p className="mt-1 text-xs text-tg-mist/60">
                     {customs.tradeAgreement}
                   </p>
+                </div>
+              )}
+
+              {/* Tariff source badge */}
+              {customs.tariffSource && (
+                <div className="flex items-center gap-1.5">
+                  <Info className="size-3 text-tg-mist/40" />
+                  <span className="text-[10px] text-tg-mist/40">
+                    Kaynak: {customs.tariffSource}
+                  </span>
                 </div>
               )}
 

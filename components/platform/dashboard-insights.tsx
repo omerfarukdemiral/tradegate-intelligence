@@ -1,24 +1,26 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { TrendingUp, Calendar, Shield, Sparkles } from "lucide-react";
+import { TrendingUp, Calendar, Shield, Sparkles, Lightbulb, Sun } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAuth } from "@/lib/auth-context";
 
 interface Insight {
-  type: "currency" | "holiday" | "risk" | "opportunity";
+  type: "currency" | "holiday" | "risk" | "opportunity" | "tip" | "seasonal";
   severity: "critical" | "warning" | "info" | "positive";
   title: string;
   value: string;
   description: string;
 }
 
-const ICON_MAP = {
+const ICON_MAP: Record<string, typeof TrendingUp> = {
   currency: TrendingUp,
   holiday: Calendar,
   risk: Shield,
   opportunity: Sparkles,
-} as const;
+  tip: Lightbulb,
+  seasonal: Sun,
+};
 
 const SEVERITY_COLORS: Record<string, { icon: string; value: string; bg: string }> = {
   critical: { icon: "text-tg-rose", value: "text-tg-rose", bg: "bg-tg-rose/10" },

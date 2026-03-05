@@ -10,6 +10,7 @@ import {
 import { getCountryEconomicData } from "@/lib/api/world-bank";
 import { getCurrencyChange } from "@/lib/api/frankfurter";
 import { getCountryByCode } from "@/lib/api/rest-countries";
+import { getTariffRate } from "@/lib/api/wits-tariff";
 
 export async function GET(
   request: NextRequest,
@@ -74,11 +75,12 @@ export async function GET(
   }
 
   try {
-    // Paralel veri çekimi
-    const [marketData, economicData, countryInfo] = await Promise.all([
+    // Paralel veri çekimi (tarife verisi dahil)
+    const [marketData, economicData, countryInfo, tariffData] = await Promise.all([
       getMarketAnalysis(code, hsCode),
       getCountryEconomicData(code).catch(() => null),
       getCountryByCode(code).catch(() => null),
+      getTariffRate(code, hsCode).catch(() => null),
     ]);
 
     // Döviz volatilitesi hesapla
@@ -107,11 +109,21 @@ export async function GET(
     return NextResponse.json({
       market: marketData,
       fitScore,
+      tariff: tariffData ? {
+        effectiveRate: tariffData.effectiveRate,
+        effectiveRateLabel: tariffData.effectiveRateLabel,
+        mfnRate: tariffData.mfnRate,
+        tariffType: tariffData.tariffType,
+        tradeAgreement: tariffData.tradeAgreement,
+        isCustomsUnion: tariffData.isCustomsUnion,
+        source: tariffData.source,
+        requiredDocs: tariffData.requiredDocs,
+      } : null,
       meta: {
         countryCode: code.toUpperCase(),
         hsCode,
         hasTradeAgreement: hasTradeAgreementWith(code),
-        avgTariff: getAvgTariff(code),
+        avgTariff: tariffData?.effectiveRate ?? getAvgTariff(code),
       },
     });
   } catch {

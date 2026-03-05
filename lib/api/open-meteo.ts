@@ -5,36 +5,9 @@
  * Sevkiyat penceresi önerileri için hava durumu tahmini sağlar
  */
 
-const BASE_URL = "https://api.open-meteo.com/v1/forecast";
+import { CAPITAL_COORDS } from "@/lib/data/capital-coordinates";
 
-// Başkent koordinatları (sık kullanılan ticaret partnerleri)
-const CAPITAL_COORDS: Record<string, { lat: number; lon: number; city: string }> = {
-  DE: { lat: 52.52, lon: 13.41, city: "Berlin" },
-  GB: { lat: 51.51, lon: -0.13, city: "Londra" },
-  IQ: { lat: 33.33, lon: 44.37, city: "Bağdat" },
-  IT: { lat: 41.90, lon: 12.50, city: "Roma" },
-  US: { lat: 38.90, lon: -77.04, city: "Washington" },
-  FR: { lat: 48.86, lon: 2.35, city: "Paris" },
-  AE: { lat: 24.45, lon: 54.65, city: "Abu Dabi" },
-  SA: { lat: 24.71, lon: 46.68, city: "Riyad" },
-  ES: { lat: 40.42, lon: -3.70, city: "Madrid" },
-  NL: { lat: 52.37, lon: 4.90, city: "Amsterdam" },
-  CN: { lat: 39.90, lon: 116.41, city: "Pekin" },
-  RU: { lat: 55.76, lon: 37.62, city: "Moskova" },
-  EG: { lat: 30.04, lon: 31.24, city: "Kahire" },
-  IL: { lat: 31.77, lon: 35.22, city: "Kudüs" },
-  PL: { lat: 52.23, lon: 21.01, city: "Varşova" },
-  RO: { lat: 44.43, lon: 26.10, city: "Bükreş" },
-  GR: { lat: 37.98, lon: 23.73, city: "Atina" },
-  BR: { lat: -15.79, lon: -47.88, city: "Brasilia" },
-  IN: { lat: 28.61, lon: 77.21, city: "Yeni Delhi" },
-  JP: { lat: 35.68, lon: 139.69, city: "Tokyo" },
-  KR: { lat: 37.57, lon: 126.98, city: "Seul" },
-  AU: { lat: -35.28, lon: 149.13, city: "Canberra" },
-  BG: { lat: 42.70, lon: 23.32, city: "Sofya" },
-  MA: { lat: 34.02, lon: -6.84, city: "Rabat" },
-  TN: { lat: 36.81, lon: 10.18, city: "Tunus" },
-};
+const BASE_URL = "https://api.open-meteo.com/v1/forecast";
 
 export interface DailyForecast {
   date: string;

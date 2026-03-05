@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useSearchParams } from "next/navigation";
 import {
   User,
   CreditCard,
@@ -36,7 +35,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAuth, type UserProfile } from "@/lib/auth-context";
-import { PlanUpgradeDialog } from "@/components/platform/plan-upgrade-dialog";
 import { toast } from "sonner";
 import {
   SECTOR_LABELS,
@@ -49,17 +47,6 @@ import {
   getPrimaryHsCode,
 } from "@/lib/sectors";
 
-const PLAN_LABELS: Record<string, string> = {
-  kesif: "Keşif Planı",
-  operasyon: "Operasyon Planı",
-  kurumsal: "Kurumsal Plan",
-};
-
-const PLAN_PRICES: Record<string, string> = {
-  kesif: "₺1.500/ay",
-  operasyon: "₺4.500/ay",
-  kurumsal: "₺12.000/ay",
-};
 
 export default function SettingsPage() {
   const { user, loading: authLoading, refreshProfile } = useAuth();
@@ -215,84 +202,6 @@ function SettingsForm({
     [notifications]
   );
 
-  // Trial days
-  const [now] = useState(() => Date.now());
-  const trialDaysLeft = profile.trialEndsAt
-    ? Math.max(
-        0,
-        Math.ceil(
-          (new Date(profile.trialEndsAt).getTime() - now) /
-            (1000 * 60 * 60 * 24)
-        )
-      )
-    : 0;
-
-  const currentPlan = profile.plan ?? "kesif";
-  const hasActiveSubscription = profile.subscriptionStatus === "active";
-
-  // Payment query param handling
-  const searchParams = useSearchParams();
-  useEffect(() => {
-    const payment = searchParams.get("payment");
-    if (payment === "success") {
-      toast.success("Ödeme başarılı! Planınız güncellendi.");
-      refreshProfile();
-    } else if (payment === "failed") {
-      toast.error("Ödeme başarısız. Lütfen tekrar deneyin.");
-    }
-  }, [searchParams, refreshProfile]);
-
-  // Subscription details
-  const [subDetails, setSubDetails] = useState<{
-    subscription: {
-      billingPeriod: string;
-      currentPeriodEnd: string;
-      cancelAtPeriodEnd: boolean;
-      amountInKurus: number;
-    } | null;
-  } | null>(null);
-
-  useEffect(() => {
-    fetch("/api/user/subscription")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.subscription) setSubDetails(data.subscription);
-      })
-      .catch(() => {});
-  }, []);
-
-  const [cancelling, setCancelling] = useState(false);
-  const handleCancelSubscription = async () => {
-    if (!confirm("Aboneliğinizi iptal etmek istediğinize emin misiniz?"))
-      return;
-    setCancelling(true);
-    try {
-      const res = await fetch("/api/user/subscription/cancel", {
-        method: "POST",
-      });
-      const data = await res.json();
-      if (res.ok) {
-        toast.success(data.message);
-        setSubDetails((prev) =>
-          prev?.subscription
-            ? {
-                ...prev,
-                subscription: {
-                  ...prev.subscription,
-                  cancelAtPeriodEnd: true,
-                },
-              }
-            : prev
-        );
-      } else {
-        toast.error(data.error ?? "Bir hata oluştu");
-      }
-    } catch {
-      toast.error("Bağlantı hatası");
-    } finally {
-      setCancelling(false);
-    }
-  };
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -500,102 +409,23 @@ function SettingsForm({
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="flex items-center justify-between rounded-lg border border-tg-sky/20 bg-tg-sky/[0.05] px-4 py-3">
+          <div className="flex items-center justify-between rounded-lg border border-tg-emerald/20 bg-tg-emerald/[0.05] px-4 py-3">
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-semibold text-tg-cloud">
-                  {PLAN_LABELS[currentPlan]}
+                  Premium
                 </span>
                 <Badge
                   variant="outline"
-                  className="border-0 bg-tg-sky/15 text-[10px] font-semibold text-tg-sky"
+                  className="border-0 bg-tg-emerald/15 text-[10px] font-semibold text-tg-emerald"
                 >
-                  {hasActiveSubscription ? "Aktif" : trialDaysLeft > 0 ? "Deneme" : "Pasif"}
+                  Aktif
                 </Badge>
               </div>
               <div className="mt-0.5 text-xs text-tg-mist">
-                {PLAN_PRICES[currentPlan]}
-                {!hasActiveSubscription &&
-                  trialDaysLeft > 0 &&
-                  ` · Deneme süresi: ${trialDaysLeft} gün kaldı`}
+                Tüm özellikler aktif
               </div>
             </div>
-            <PlanUpgradeDialog />
-          </div>
-
-          <Separator className="my-4 bg-white/[0.06]" />
-
-          <div className="space-y-3 text-sm">
-            <div className="flex justify-between">
-              <span className="text-tg-mist">Plan</span>
-              <span className="text-tg-cloud">
-                {PLAN_LABELS[currentPlan]}
-              </span>
-            </div>
-            {hasActiveSubscription && subDetails?.subscription ? (
-              <>
-                <div className="flex justify-between">
-                  <span className="text-tg-mist">Dönem</span>
-                  <span className="text-tg-cloud">
-                    {subDetails.subscription.billingPeriod === "annual"
-                      ? "Yıllık"
-                      : "Aylık"}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-tg-mist">Sonraki ödeme</span>
-                  <span className="text-tg-cloud">
-                    {new Date(
-                      subDetails.subscription.currentPeriodEnd
-                    ).toLocaleDateString("tr-TR")}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-tg-mist">Tutar</span>
-                  <span className="text-tg-cloud">
-                    ₺
-                    {(
-                      subDetails.subscription.amountInKurus / 100
-                    ).toLocaleString("tr-TR")}
-                  </span>
-                </div>
-                {subDetails.subscription.cancelAtPeriodEnd ? (
-                  <div className="mt-2 rounded-lg bg-tg-amber/[0.06] border border-tg-amber/20 px-3 py-2 text-xs text-tg-amber">
-                    Aboneliğiniz{" "}
-                    {new Date(
-                      subDetails.subscription.currentPeriodEnd
-                    ).toLocaleDateString("tr-TR")}{" "}
-                    tarihinde sona erecek.
-                  </div>
-                ) : (
-                  <div className="mt-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="border-tg-rose/20 text-tg-rose hover:bg-tg-rose/10 text-xs"
-                      onClick={handleCancelSubscription}
-                      disabled={cancelling}
-                    >
-                      {cancelling && (
-                        <Loader2 className="mr-1.5 size-3.5 animate-spin" />
-                      )}
-                      Aboneliği İptal Et
-                    </Button>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="flex justify-between">
-                <span className="text-tg-mist">Deneme bitiş</span>
-                <span className="text-tg-cloud">
-                  {profile.trialEndsAt
-                    ? new Date(profile.trialEndsAt).toLocaleDateString(
-                        "tr-TR"
-                      )
-                    : "N/A"}
-                </span>
-              </div>
-            )}
           </div>
         </CardContent>
       </Card>
@@ -686,9 +516,7 @@ function SettingsForm({
                 Bu işlem geri alınamaz
               </div>
             </div>
-            <Button variant="destructive" size="sm">
-              Hesabı Sil
-            </Button>
+            <AccountDeleteDialog />
           </div>
         </CardContent>
       </Card>
@@ -868,6 +696,108 @@ function PasswordChangeDialog() {
             </Button>
           </div>
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function AccountDeleteDialog() {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState("");
+
+  const canDelete = password.length >= 6 && confirmation === "HESABIMI SIL";
+
+  const handleDelete = async () => {
+    if (!canDelete) return;
+    setError("");
+    setDeleting(true);
+
+    try {
+      const res = await fetch("/api/user/delete", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json();
+        setError(data.error ?? "Bir hata oluştu");
+        return;
+      }
+
+      window.location.href = "/";
+    } catch {
+      setError("Bağlantı hatası");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setPassword(""); setConfirmation(""); setError(""); } }}>
+      <DialogTrigger asChild>
+        <Button variant="destructive" size="sm">
+          Hesabı Sil
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="border-white/[0.08] bg-tg-slate sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="font-serif text-lg text-tg-rose">
+            Hesabı Kalıcı Olarak Sil
+          </DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          <div className="rounded-lg bg-tg-rose/10 border border-tg-rose/20 px-3 py-2 text-sm text-tg-rose">
+            <p className="font-medium">Bu işlem geri alınamaz!</p>
+            <p className="mt-1 text-xs opacity-80">
+              Tüm verileriniz (raporlar, uyarılar, izleme kuralları, takip edilen ülkeler) kalıcı olarak silinecektir.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <Label className="text-tg-cloud">Mevcut Şifreniz</Label>
+            <Input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Şifrenizi girin"
+              className="border-white/[0.08] bg-white/[0.03] text-tg-cloud"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label className="text-tg-cloud">
+              Onaylamak için <span className="font-mono text-tg-rose">HESABIMI SIL</span> yazın
+            </Label>
+            <Input
+              value={confirmation}
+              onChange={(e) => setConfirmation(e.target.value)}
+              placeholder="HESABIMI SIL"
+              className="border-white/[0.08] bg-white/[0.03] text-tg-cloud"
+            />
+          </div>
+
+          {error && (
+            <div className="flex items-center gap-2 rounded-lg bg-tg-rose/10 px-3 py-2 text-sm text-tg-rose">
+              <AlertCircle className="size-4 shrink-0" />
+              {error}
+            </div>
+          )}
+
+          <Button
+            variant="destructive"
+            className="w-full"
+            onClick={handleDelete}
+            disabled={!canDelete || deleting}
+          >
+            {deleting && <Loader2 className="mr-1.5 size-4 animate-spin" />}
+            Hesabımı Kalıcı Olarak Sil
+          </Button>
+        </div>
       </DialogContent>
     </Dialog>
   );

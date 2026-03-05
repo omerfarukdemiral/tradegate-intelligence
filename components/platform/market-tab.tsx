@@ -9,6 +9,10 @@ import {
   BarChart3,
   ArrowUpRight,
   ArrowDownRight,
+  Layers,
+  Sparkles,
+  DollarSign,
+  TrendingDown,
 } from "lucide-react";
 import {
   AreaChart,
@@ -79,6 +83,36 @@ interface MarketData {
   };
 }
 
+interface SubcategoryData {
+  hsCode: string;
+  descriptionTr: string;
+  importValue: number;
+  importFormatted: string;
+  unitValue: number;
+  unitValueFormatted: string;
+  yearOverYearGrowth: number | null;
+  turkeyExport: number;
+  turkeyExportFormatted: string;
+  turkeyShare: number;
+}
+
+interface SubcategoryInsight {
+  type: "growth" | "opportunity" | "dominance" | "premium";
+  title: string;
+  description: string;
+  color: string;
+}
+
+interface SubcategoryAnalysis {
+  countryName: string;
+  hsCode: string;
+  year: number;
+  totalImport: number;
+  totalImportFormatted: string;
+  subcategories: SubcategoryData[];
+  insights: SubcategoryInsight[];
+}
+
 interface MarketTabProps {
   countryCode: string;
   countryName: string;
@@ -91,15 +125,78 @@ const SCORE_COLORS: Record<string, string> = {
   "tg-rose": "#F43F5E",
 };
 
-const BREAKDOWN_LABELS: Record<string, string> = {
-  marketSize: "Pazar Büyüklüğü",
-  growth: "Büyüme Trendi",
-  competition: "Rekabet",
-  risk: "Risk",
-  logistics: "Lojistik",
-  tradeEase: "Ticaret Kolaylığı",
-  currencyStability: "Döviz Stabilitesi",
+const BREAKDOWN_LABELS: Record<string, { label: string; weight: number }> = {
+  marketSize: { label: "Pazar Büyüklüğü", weight: 25 },
+  growth: { label: "Büyüme Trendi", weight: 15 },
+  competition: { label: "Rekabet", weight: 15 },
+  risk: { label: "Risk", weight: 20 },
+  logistics: { label: "Lojistik", weight: 10 },
+  tradeEase: { label: "Ticaret Kolaylığı", weight: 10 },
+  currencyStability: { label: "Döviz Stabilitesi", weight: 5 },
 };
+
+function getScoreVerdict(key: string, score: number): string {
+  const verdicts: Record<string, [string, string, string, string, string]> = {
+    marketSize: [
+      "Çok küçük pazar",
+      "Küçük pazar, sınırlı talep",
+      "Orta ölçekli pazar",
+      "Büyük pazar, iyi fırsatlar",
+      "Dev pazar, yüksek talep",
+    ],
+    growth: [
+      "Daralan pazar",
+      "Durağan pazar",
+      "Yavaş büyüme",
+      "İstikrarlı büyüme",
+      "Hızla büyüyen pazar",
+    ],
+    competition: [
+      "Çok yoğun, giriş zor",
+      "Yoğun rekabet",
+      "Orta düzey rekabet",
+      "Dağınık rekabet, fırsat var",
+      "Düşük rekabet, pazar açık",
+    ],
+    risk: [
+      "Yüksek risk, dikkatli olun",
+      "Riskli ortam",
+      "Orta düzey risk",
+      "Güvenli, kabul edilebilir",
+      "Çok güvenli ortam",
+    ],
+    logistics: [
+      "Yetersiz altyapı",
+      "Zayıf lojistik",
+      "Yeterli altyapı",
+      "İyi lojistik ağı",
+      "Mükemmel altyapı",
+    ],
+    tradeEase: [
+      "Yüksek bariyerler",
+      "Zorlu giriş koşulları",
+      "Orta seviye engeller",
+      "Kolay erişim",
+      "Çok kolay, anlaşmalı",
+    ],
+    currencyStability: [
+      "Çok volatil, dikkat",
+      "Yüksek dalgalanma",
+      "Orta dalgalanma",
+      "Stabil, düşük risk",
+      "Çok stabil kur",
+    ],
+  };
+
+  const levels = verdicts[key];
+  if (!levels) return "";
+
+  if (score >= 80) return levels[4];
+  if (score >= 60) return levels[3];
+  if (score >= 40) return levels[2];
+  if (score >= 20) return levels[1];
+  return levels[0];
+}
 
 function useMarketData(countryCode: string, hasProfile: boolean) {
   const [data, setData] = useState<MarketData | null>(null);
@@ -124,11 +221,39 @@ function useMarketData(countryCode: string, hasProfile: boolean) {
   return { data, loading, error };
 }
 
+function useSubcategoryData(countryCode: string, hasProfile: boolean) {
+  const [data, setData] = useState<SubcategoryAnalysis | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const fetchData = useCallback(async () => {
+    if (!hasProfile) return;
+    setLoading(true);
+    try {
+      const r = await fetch(`/api/market/subcategories/${countryCode}`);
+      if (!r.ok) return;
+      setData(await r.json());
+    } catch { /* silent */ }
+    finally { setLoading(false); }
+  }, [countryCode, hasProfile]);
+
+  useEffect(() => { fetchData(); }, [fetchData]);
+
+  return { data, loading };
+}
+
+const INSIGHT_ICONS: Record<string, typeof TrendingUp> = {
+  growth: TrendingUp,
+  opportunity: Sparkles,
+  dominance: Target,
+  premium: DollarSign,
+};
+
 export function MarketTab({ countryCode, countryName }: MarketTabProps) {
   const { user } = useAuth();
   const hasProfile = user?.profileCompleted || !!user?.sector;
 
   const { data, loading, error } = useMarketData(countryCode, hasProfile);
+  const { data: subData, loading: subLoading } = useSubcategoryData(countryCode, hasProfile);
 
   if (!user?.sector && !user?.profileCompleted) {
     return <SectorRequiredBanner />;
@@ -449,35 +574,50 @@ export function MarketTab({ countryCode, countryName }: MarketTabProps) {
             </div>
 
             {/* Breakdown bars */}
-            <div className="flex-1 space-y-2.5">
-              {Object.entries(fitScore.breakdown).map(([key, value]) => (
-                <div key={key} className="flex items-center gap-3">
-                  <span className="w-32 text-xs text-tg-mist">
-                    {BREAKDOWN_LABELS[key] ?? key}
-                  </span>
-                  <div className="flex-1">
-                    <div className="h-2 overflow-hidden rounded-full bg-white/[0.06]">
-                      <div
-                        className="h-full rounded-full transition-all"
-                        style={{
-                          width: `${value}%`,
-                          backgroundColor:
-                            value >= 70
-                              ? "#10B981"
-                              : value >= 40
-                                ? "#0EA5E9"
-                                : value >= 20
-                                  ? "#F59E0B"
-                                  : "#F43F5E",
-                        }}
-                      />
+            <div className="flex-1 space-y-3">
+              {Object.entries(fitScore.breakdown).map(([key, value]) => {
+                const meta = BREAKDOWN_LABELS[key];
+                const verdict = getScoreVerdict(key, value);
+                const barColor =
+                  value >= 70
+                    ? "#10B981"
+                    : value >= 40
+                      ? "#0EA5E9"
+                      : value >= 20
+                        ? "#F59E0B"
+                        : "#F43F5E";
+                return (
+                  <div key={key} className="space-y-1">
+                    <div className="flex items-center gap-3">
+                      <span className="w-32 text-xs text-tg-mist">
+                        {meta?.label ?? key}
+                        <span className="ml-1 text-tg-mist/40">%{meta?.weight}</span>
+                      </span>
+                      <div className="flex-1">
+                        <div className="h-2 overflow-hidden rounded-full bg-white/[0.06]">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{ width: `${value}%`, backgroundColor: barColor }}
+                          />
+                        </div>
+                      </div>
+                      <span className="w-8 text-right text-xs font-medium text-tg-cloud">
+                        {value}
+                      </span>
                     </div>
+                    {verdict && (
+                      <div className="pl-[140px]">
+                        <span
+                          className="text-[10px] font-medium"
+                          style={{ color: barColor }}
+                        >
+                          {verdict}
+                        </span>
+                      </div>
+                    )}
                   </div>
-                  <span className="w-8 text-right text-xs font-medium text-tg-cloud">
-                    {value}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -510,6 +650,157 @@ export function MarketTab({ countryCode, countryName }: MarketTabProps) {
           </div>
         </CardContent>
       </Card>
+
+      {/* Alt Kategori Analizi */}
+      {subLoading && (
+        <Card className="border-white/[0.06] bg-tg-slate/50">
+          <CardContent className="flex h-32 items-center justify-center">
+            <Loader2 className="size-5 animate-spin text-tg-violet" />
+            <span className="ml-2 text-xs text-tg-mist">Alt kategori analizi yükleniyor...</span>
+          </CardContent>
+        </Card>
+      )}
+
+      {subData && subData.subcategories.length > 0 && (
+        <>
+          {/* Insights */}
+          {subData.insights.length > 0 && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {subData.insights.map((insight, i) => {
+                const Icon = INSIGHT_ICONS[insight.type] || Sparkles;
+                const colorMap: Record<string, string> = {
+                  "tg-emerald": "border-tg-emerald/20 bg-tg-emerald/[0.05]",
+                  "tg-violet": "border-tg-violet/20 bg-tg-violet/[0.05]",
+                  "tg-sky": "border-tg-sky/20 bg-tg-sky/[0.05]",
+                  "tg-amber": "border-tg-amber/20 bg-tg-amber/[0.05]",
+                };
+                const textColorMap: Record<string, string> = {
+                  "tg-emerald": "text-tg-emerald",
+                  "tg-violet": "text-tg-violet",
+                  "tg-sky": "text-tg-sky",
+                  "tg-amber": "text-tg-amber",
+                };
+                return (
+                  <div
+                    key={i}
+                    className={`rounded-lg border p-3 ${colorMap[insight.color] ?? "border-white/[0.06] bg-white/[0.02]"}`}
+                  >
+                    <div className="mb-1.5 flex items-center gap-2">
+                      <Icon className={`size-3.5 ${textColorMap[insight.color] ?? "text-tg-mist"}`} />
+                      <span className={`text-xs font-semibold ${textColorMap[insight.color] ?? "text-tg-cloud"}`}>
+                        {insight.title}
+                      </span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-tg-mist">
+                      {insight.description}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Sub-category table */}
+          <Card className="border-white/[0.06] bg-tg-slate/50">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base text-tg-cloud">
+                <Layers className="size-4" />
+                Alt Kategori Kırılımı
+                <span className="ml-auto text-[10px] font-normal text-tg-mist">
+                  {subData.year} · {subData.totalImportFormatted} toplam
+                </span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-2">
+                {subData.subcategories.slice(0, 10).map((sub) => {
+                  const shareOfTotal = subData.totalImport > 0
+                    ? (sub.importValue / subData.totalImport) * 100
+                    : 0;
+                  return (
+                    <div
+                      key={sub.hsCode}
+                      className="rounded-lg border border-white/[0.04] bg-white/[0.015] p-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <Badge
+                              variant="outline"
+                              className="shrink-0 border-tg-violet/20 bg-tg-violet/10 text-[9px] text-tg-violet"
+                            >
+                              HS {sub.hsCode}
+                            </Badge>
+                            <span className="truncate text-sm font-medium text-tg-cloud">
+                              {sub.descriptionTr}
+                            </span>
+                          </div>
+                          {/* Progress bar for share */}
+                          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+                            <div
+                              className="h-full rounded-full bg-tg-violet/60"
+                              style={{ width: `${Math.min(shareOfTotal, 100)}%` }}
+                            />
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-3">
+                          {/* Growth badge */}
+                          {sub.yearOverYearGrowth !== null && (
+                            <span
+                              className={`flex items-center gap-0.5 text-[10px] font-semibold ${
+                                sub.yearOverYearGrowth > 0
+                                  ? "text-tg-emerald"
+                                  : sub.yearOverYearGrowth < -5
+                                    ? "text-tg-rose"
+                                    : "text-tg-amber"
+                              }`}
+                            >
+                              {sub.yearOverYearGrowth > 0 ? (
+                                <ArrowUpRight className="size-3" />
+                              ) : (
+                                <TrendingDown className="size-3" />
+                              )}
+                              {sub.yearOverYearGrowth > 0 ? "+" : ""}
+                              {sub.yearOverYearGrowth.toFixed(1)}%
+                            </span>
+                          )}
+                          <span className="text-right font-serif text-sm font-semibold text-tg-snow">
+                            {sub.importFormatted}
+                          </span>
+                        </div>
+                      </div>
+                      {/* Detail row */}
+                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-tg-mist">
+                        {sub.unitValue > 0 && (
+                          <span>
+                            <DollarSign className="mr-0.5 inline size-2.5" />
+                            {sub.unitValueFormatted}
+                          </span>
+                        )}
+                        {sub.turkeyExport > 0 && (
+                          <span>
+                            🇹🇷 {sub.turkeyExportFormatted}
+                            <span className="ml-1 text-tg-emerald">
+                              (%{sub.turkeyShare.toFixed(1)})
+                            </span>
+                          </span>
+                        )}
+                        <span className="text-tg-mist/50">
+                          Pazar payı: %{shareOfTotal.toFixed(1)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="mt-3 rounded-lg bg-tg-violet/[0.06] px-3 py-2 text-[11px] text-tg-mist/60">
+                Kaynak: UN Comtrade (Subscription API) · HS4 seviye kırılım · {subData.subcategories.length} alt kategori
+              </div>
+            </CardContent>
+          </Card>
+        </>
+      )}
     </div>
   );
 }

@@ -16,11 +16,6 @@ import { Logo } from "@/components/shared/logo";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 
-const PLAN_LABELS: Record<string, string> = {
-  kesif: "Keşif Planı",
-  operasyon: "Operasyon Planı",
-  kurumsal: "Kurumsal Plan",
-};
 
 const navItems = [
   {
@@ -73,7 +68,6 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const initials = user
     ? (user.firstName?.[0] ?? "") + (user.lastName?.[0] ?? "")
     : "KL";
-  const planLabel = PLAN_LABELS[user?.plan ?? "kesif"] ?? "Keşif Planı";
 
   return (
     <aside
@@ -174,7 +168,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                 {fullName}
               </div>
               <div className="truncate text-[11px] text-tg-mist/60">
-                {planLabel}
+                Premium
               </div>
             </div>
           </div>

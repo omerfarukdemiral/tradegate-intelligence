@@ -71,14 +71,8 @@ export function useWatchedCountriesDB() {
           body: JSON.stringify(country),
         });
         if (!res.ok) {
-          // Revert optimistic update
           setCountries(countries);
-          const data = await res.json().catch(() => null);
-          if (data?.code === "PLAN_LIMIT") {
-            toast.error(data.error);
-          } else {
-            toast.error("Ülke eklenirken bir hata oluştu");
-          }
+          toast.error("Ülke eklenirken bir hata oluştu");
           return;
         }
       } else {
